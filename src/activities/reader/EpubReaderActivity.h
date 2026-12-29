@@ -28,8 +28,9 @@ struct Context;
 }
 
 namespace bookorbit {
+class SyncConnection;
 enum class SyncTrigger : uint8_t;
-}
+}  // namespace bookorbit
 
 class EpubReaderActivity final : public ReaderActivity {
   std::shared_ptr<Epub> epub;
@@ -48,7 +49,8 @@ class EpubReaderActivity final : public ReaderActivity {
   void flushBookOrbitPending(bool retry = false);
   void acknowledgeBookOrbitPosition(uint32_t revision);
   bool runBookOrbitWakeSync(bool readerInput);
-  void syncBookOrbit(const bookorbit::SyncCallbacks& callbacks, bookorbit::SyncTrigger trigger);
+  void syncBookOrbit(const bookorbit::SyncCallbacks& callbacks, bookorbit::SyncTrigger trigger,
+                     bookorbit::SyncConnection& wifi);
   int textLayoutPage = 0;
   bookdictionary::Settings bookDictionaries;
   std::vector<std::string> bookDictionaryFolders;

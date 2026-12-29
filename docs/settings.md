@@ -92,6 +92,8 @@ If the server IP changes, update the address in BookOrbit settings, keeping the 
 
 Use **Browse Catalog** to see and search the EPUBs available to the same BookOrbit account. Selecting a title checks for a matching EPUB in **Download Folder** on the microSD. Choose **Open book** after a download or when the catalog finds a matching copy. If you delete that copy, selecting the title downloads it again. Leave the folder blank to use the card root.
 
+**Sync reading stats** starts off. When enabled, CrossNext sends the reading sessions saved on this device to BookOrbit, where they feed its reading time, statistics and streaks. The first sync also sends earlier sessions, and a long history can take several syncs. Sessions go out during a manual sync, and before sleep when **Sync on sleep** is on. BookOrbit keeps sessions only for books in its library. After adding a book there, use **Authenticate** to send the whole history again. Sessions already received are not counted twice. Statistics are sent one way: reading done elsewhere does not change the statistics on this device.
+
 **Sync Behavior** controls single-book synchronization. **Ask Every Time** lets you choose the position. **Smart Sync** can apply or upload an unambiguous advance once the book has synced on this device. On a first sync or a conflict it asks you to choose. **Sync on sleep** has its own switch.
 
 ## Header clock and control shapes

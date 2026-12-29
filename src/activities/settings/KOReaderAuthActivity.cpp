@@ -12,6 +12,7 @@
 #include "SilentRestart.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "apps_local/bookorbit/BookOrbit.h"
+#include "apps_local/bookorbit/BookOrbitStats.h"
 #include "apps_local/ui/PixelMenuTheme.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -63,6 +64,7 @@ void KOReaderAuthActivity::performAuthentication() {
        result == KOReaderSyncClient::JSON_ERROR || KOReaderSyncClient::lastHttpCode == 403)) {
     auto& account = bookorbit::Store::get();
     if (account.setAuthenticated(result == KOReaderSyncClient::OK)) account.saveToFile(true);
+    if (result == KOReaderSyncClient::OK) bookorbit::forgetUploadedSessions();
   }
 
   {

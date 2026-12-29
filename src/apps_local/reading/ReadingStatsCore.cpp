@@ -374,6 +374,8 @@ void encode(const Record& r, uint8_t* p) {
   write(p + 338, r.book.finishedDay, 4);
   write(p + 342, r.reversedCompletionDay, 4);
   p[346] = r.book.manuallyUnfinished;
+  // Previously reserved as zero, so the stored value is offset by one.
+  write(p + 347, r.startProgressBp ? *r.startProgressBp + 1u : 0u, 2);
   write(p + kRecordBytes - 4, checksum(p, kRecordBytes - 4), 4);
 }
 bool decode(const uint8_t* p, Record& r) {
@@ -403,6 +405,9 @@ bool decode(const uint8_t* p, Record& r) {
   r.book.finishedDay = static_cast<int>(read(p + 338, 4));
   r.reversedCompletionDay = static_cast<int>(read(p + 342, 4));
   r.book.manuallyUnfinished = p[346];
+  const auto storedStart = static_cast<uint16_t>(read(p + 347, 2));
+  r.startProgressBp.reset();
+  if (storedStart > 0 && storedStart <= 10001) r.startProgressBp = static_cast<uint16_t>(storedStart - 1);
   const bool validKind =
       (r.kind == RecordKind::Session && r.seconds > 0 && r.book.sessions > 0) ||
       (r.kind == RecordKind::Completion && !r.seconds && !r.pages && r.book.progressBp == 10000 && r.book.completed) ||

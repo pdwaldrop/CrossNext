@@ -101,6 +101,7 @@ void Store::toJson(JsonDocument& doc) const {
   doc["smartSync"] = smartSync;
   doc["syncOnSleep"] = syncOnSleep;
   doc["syncOnWake"] = syncOnWake;
+  doc["syncStats"] = syncStats;
 }
 
 bool Store::fromJson(JsonVariantConst doc) {
@@ -116,6 +117,7 @@ bool Store::fromJson(JsonVariantConst doc) {
   smartSync = doc["smartSync"] | false;
   syncOnSleep = doc["syncOnSleep"] | false;
   syncOnWake = doc["syncOnWake"] | false;
+  syncStats = doc["syncStats"] | false;
   return true;
 }
 
@@ -247,6 +249,7 @@ SyncConnection::~SyncConnection() {
 }
 
 bool SyncConnection::connect(const SyncCallbacks& callbacks, const Epub& book) {
+  tried = true;
   const auto& cancelled = callbacks.cancelled;
   if (cancelled()) return false;
   const auto initialMode = WiFi.getMode();

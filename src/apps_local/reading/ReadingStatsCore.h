@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace readingstats {
 constexpr size_t kRecordBytes = 384;
@@ -45,6 +46,7 @@ struct Record {
   bool firstCompletion = false;
   RecordKind kind = RecordKind::Session;
   int reversedCompletionDay = 0;
+  std::optional<uint16_t> startProgressBp;
 };
 struct RecordedYears {
   static constexpr int firstYear = 1970, lastYear = 2199;

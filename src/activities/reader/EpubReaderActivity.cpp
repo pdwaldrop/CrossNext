@@ -63,6 +63,7 @@
 #include "activities/settings/TextSettingsActivity.h"
 #include "apps_local/bookorbit/BookOrbit.h"
 #include "apps_local/bookorbit/BookOrbitPending.h"
+#include "apps_local/bookorbit/BookOrbitStats.h"
 #include "apps_local/bookprep/OpenedBookPreparationActivity.h"
 #include "apps_local/power/FrontlightSchedule.h"
 #include "apps_local/readertext/BookSearchActivity.h"
@@ -1889,7 +1890,10 @@ bool EpubReaderActivity::runBookOrbitWakeSync(const bool readerInput) {
         progress.shown = true;
       },
       &progress};
-  syncBookOrbit(callbacks, bookorbit::SyncTrigger::Wake);
+  {
+    bookorbit::SyncConnection wifi;
+    syncBookOrbit(callbacks, bookorbit::SyncTrigger::Wake, wifi);
+  }
   bookOrbitWakePending.store(false, std::memory_order_relaxed);
   if (progress.shown) requestUpdate();
   return true;
@@ -1926,12 +1930,25 @@ void EpubReaderActivity::acknowledgeBookOrbitPosition(uint32_t revision) {
 }
 
 bool EpubReaderActivity::syncBookOrbitBeforeSleep(const bookorbit::SyncCallbacks& callbacks) {
-  syncBookOrbit(callbacks, bookorbit::SyncTrigger::Sleep);
+  bookorbit::SyncConnection wifi;
+  syncBookOrbit(callbacks, bookorbit::SyncTrigger::Sleep, wifi);
+
+  const auto& account = bookorbit::Store::get();
+  if (!account.syncOnSleep || !account.syncStats || !account.configured() || !epub || callbacks.cancelled())
+    return true;
+  {
+    RenderLock lock;
+    flushReaderSession();
+  }
+  if (!wifi.wasTried()) wifi.connect(callbacks, *epub);
+  if (WiFi.status() != WL_CONNECTED) return true;
+  WifiPowerSaveGuard powerSave;
+  bookorbit::syncReadingStats(account, callbacks.cancelled);
   return true;
 }
 
-void EpubReaderActivity::syncBookOrbit(const bookorbit::SyncCallbacks& callbacks,
-                                       const bookorbit::SyncTrigger trigger) {
+void EpubReaderActivity::syncBookOrbit(const bookorbit::SyncCallbacks& callbacks, const bookorbit::SyncTrigger trigger,
+                                       bookorbit::SyncConnection& wifi) {
   const bool waking = trigger == bookorbit::SyncTrigger::Wake;
   const auto& cancelled = callbacks.cancelled;
   auto& account = bookorbit::Store::get();
@@ -1971,7 +1988,6 @@ void EpubReaderActivity::syncBookOrbit(const bookorbit::SyncCallbacks& callbacks
   }
 
   if (!(local.fraction >= 0 && local.fraction <= 1) || cancelled()) return;
-  bookorbit::SyncConnection wifi;
   if (!wifi.connect(callbacks, *epub)) return;
   WifiPowerSaveGuard powerSave;
   const auto identity = bookorbit::readServerIdentity(account, cancelled);

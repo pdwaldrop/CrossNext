@@ -910,3 +910,9 @@ The manual sync picker reads per-EPUB pending markers under
 `/.crosspoint/bookorbit-pending/` as reading state. The marker records the
 path, and the EPUB progress cache owns the position. The picker reuses the
 recent-books store for individual manual sync.
+
+The opt-in statistics upload reads the reading session journal and sends it to
+BookOrbit's KOReader page statistics endpoint. `/.crosspoint/bookorbit-stats.bin`
+holds the account, the journal offset after the last accepted session and a
+fingerprint of that session. A missing or mismatched checkpoint sends the
+journal again, which BookOrbit deduplicates.

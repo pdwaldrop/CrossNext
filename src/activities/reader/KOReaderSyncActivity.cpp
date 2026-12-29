@@ -24,6 +24,7 @@
 #include "activities/network/WifiSelectionActivity.h"
 #include "apps_local/bookorbit/BookOrbit.h"
 #include "apps_local/bookorbit/BookOrbitPending.h"
+#include "apps_local/bookorbit/BookOrbitStats.h"
 #include "apps_local/ui/PixelMenuTheme.h"
 #include "clippings/ClippingSync.h"
 #include "components/UITheme.h"
@@ -40,6 +41,7 @@ namespace {
 constexpr fui::ActionId ACTION_ROW = 1;
 constexpr fui::ActionId ACTION_BATCH_CARD = 2;
 constexpr int SKIP_BOOK = 2;
+constexpr uint32_t BOOKORBIT_STATS_BUDGET_MS = 20000;
 
 void styleBookOrbitActions(fui::ListProps& props) {
   props.rowStyles = pixelui::buttonStyles();
@@ -251,12 +253,20 @@ void KOReaderSyncActivity::onWifiSelectionComplete(const bool success) {
     LOG_DBG("KOSync", "WiFi sleep disabled for sync");
   }
 
+  const bool syncStats = bookOrbit && bookorbit::Store::get().syncStats;
   {
     RenderLock lock(*this);
     state = SYNCING;
-    statusMessage = tr(STR_CALC_HASH);
+    statusMessage = syncStats ? tr(STR_READING_SYNC_BUSY) : tr(STR_CALC_HASH);
   }
   requestUpdate(true);
+
+  if (syncStats) {
+    WifiPowerSaveGuard psGuard;
+    const auto started = millis();
+    bookorbit::syncReadingStats(bookorbit::Store::get(),
+                                [started] { return millis() - started >= BOOKORBIT_STATS_BUDGET_MS; });
+  }
 
   // KOSync requests from CrossPoint do not include a client timestamp.
   if (!batchMode()) performSync();

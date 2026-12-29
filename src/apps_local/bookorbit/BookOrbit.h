@@ -40,6 +40,7 @@ class Store final : public PersistableStore<Store> {
   bool smartSync = false;
   bool syncOnSleep = false;
   bool syncOnWake = false;
+  bool syncStats = false;
 
  private:
   bool authenticationVerified = false;
@@ -56,9 +57,11 @@ class SyncConnection {
  public:
   ~SyncConnection();
   bool connect(const SyncCallbacks& callbacks, const Epub& book);
+  bool wasTried() const { return tried; }
 
  private:
   bool started = false;
+  bool tried = false;
 };
 
 }  // namespace bookorbit
