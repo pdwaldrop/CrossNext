@@ -94,6 +94,8 @@ Use **Browse Catalog** to see and search the EPUBs available to the same BookOrb
 
 **Sync reading stats** starts off. When enabled, CrossNext sends the reading sessions saved on this device to BookOrbit, where they feed its reading time, statistics and streaks. The first sync also sends earlier sessions, and a long history can take several syncs. Sessions go out during a manual sync, and before sleep when **Sync on sleep** is on. BookOrbit keeps sessions only for books in its library. After adding a book there, use **Authenticate** to send the whole history again. Sessions already received are not counted twice. Statistics are sent one way: reading done elsewhere does not change the statistics on this device.
 
+**Send quotes as highlights** starts off. When enabled, quotes saved in EPUBs appear as highlights in BookOrbit. A book's quotes go out during its manual sync, and before sleep when **Sync on sleep** is on. Quotes for a book missing in BookOrbit are sent once it is there. This is also one way: deleting a quote on the device keeps the highlight in BookOrbit, and highlights made elsewhere do not appear on the device.
+
 **Sync Behavior** controls single-book synchronization. **Ask Every Time** lets you choose the position. **Smart Sync** can apply or upload an unambiguous advance once the book has synced on this device. On a first sync or a conflict it asks you to choose. **Sync on sleep** has its own switch.
 
 ## Header clock and control shapes

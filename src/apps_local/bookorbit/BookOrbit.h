@@ -41,6 +41,7 @@ class Store final : public PersistableStore<Store> {
   bool syncOnSleep = false;
   bool syncOnWake = false;
   bool syncStats = false;
+  bool syncHighlights = false;
 
  private:
   bool authenticationVerified = false;

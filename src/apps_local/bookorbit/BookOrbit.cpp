@@ -102,6 +102,7 @@ void Store::toJson(JsonDocument& doc) const {
   doc["syncOnSleep"] = syncOnSleep;
   doc["syncOnWake"] = syncOnWake;
   doc["syncStats"] = syncStats;
+  doc["syncHighlights"] = syncHighlights;
 }
 
 bool Store::fromJson(JsonVariantConst doc) {
@@ -118,6 +119,7 @@ bool Store::fromJson(JsonVariantConst doc) {
   syncOnSleep = doc["syncOnSleep"] | false;
   syncOnWake = doc["syncOnWake"] | false;
   syncStats = doc["syncStats"] | false;
+  syncHighlights = doc["syncHighlights"] | false;
   return true;
 }
 

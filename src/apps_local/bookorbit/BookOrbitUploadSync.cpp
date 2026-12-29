@@ -7,7 +7,9 @@
 #include <algorithm>
 
 #include "BookOrbit.h"
+#include "BookOrbitHighlights.h"
 #include "BookOrbitStats.h"
+#include "ClippingStore.h"
 #include "apps_local/reading/ReadingStatsStore.h"
 
 namespace bookorbit {
@@ -71,6 +73,15 @@ UploadResult syncReadingStats(const Store& account, const std::function<bool()>&
   Connection connection(account, "/plugin/page-stats", cancelled);
   return uploadSessions(
       *journal, connection.target,
+      [&](const std::string& body, std::string& response) { return connection.post(body, response); }, cancelled);
+}
+
+UploadResult syncHighlights(const Store& account, const ClippingStore& clippings, const std::string& documentHash,
+                            const BookOpener& openBook, const std::function<bool()>& cancelled) {
+  if (!account.syncHighlights || !account.configured() || !clippings.hasClippings()) return UploadResult::Done;
+  Connection connection(account, "/plugin/annotations/exchange", cancelled);
+  return uploadHighlights(
+      clippings, documentHash, connection.target, openBook,
       [&](const std::string& body, std::string& response) { return connection.post(body, response); }, cancelled);
 }
 

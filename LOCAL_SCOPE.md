@@ -916,3 +916,9 @@ BookOrbit's KOReader page statistics endpoint. `/.crosspoint/bookorbit-stats.bin
 holds the account, the journal offset after the last accepted session and a
 fingerprint of that session. A missing or mismatched checkpoint sends the
 journal again, which BookOrbit deduplicates.
+
+The opt-in highlight upload sends saved quotes to BookOrbit's KOReader annotation
+exchange with KOReader positions. A `.bookorbit` file beside each clipping store
+holds the account and the fingerprints of its accepted quotes. It moves and is
+deleted with that store. A missing or damaged file sends the quotes again, which
+BookOrbit deduplicates by time and position.

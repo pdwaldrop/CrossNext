@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cassert>
 
+#include "ClippingStore.h"
 #include "DevMode.h"
 #include "Epub/Section.h"
 #include "EpubReaderUtils.h"
@@ -23,6 +24,7 @@
 #include "activities/ActivityManager.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "apps_local/bookorbit/BookOrbit.h"
+#include "apps_local/bookorbit/BookOrbitHighlights.h"
 #include "apps_local/bookorbit/BookOrbitPending.h"
 #include "apps_local/bookorbit/BookOrbitStats.h"
 #include "apps_local/ui/PixelMenuTheme.h"
@@ -41,7 +43,7 @@ namespace {
 constexpr fui::ActionId ACTION_ROW = 1;
 constexpr fui::ActionId ACTION_BATCH_CARD = 2;
 constexpr int SKIP_BOOK = 2;
-constexpr uint32_t BOOKORBIT_STATS_BUDGET_MS = 20000;
+constexpr uint32_t BOOKORBIT_UPLOAD_BUDGET_MS = 20000;
 
 void styleBookOrbitActions(fui::ListProps& props) {
   props.rowStyles = pixelui::buttonStyles();
@@ -265,11 +267,37 @@ void KOReaderSyncActivity::onWifiSelectionComplete(const bool success) {
     WifiPowerSaveGuard psGuard;
     const auto started = millis();
     bookorbit::syncReadingStats(bookorbit::Store::get(),
-                                [started] { return millis() - started >= BOOKORBIT_STATS_BUDGET_MS; });
+                                [started] { return millis() - started >= BOOKORBIT_UPLOAD_BUDGET_MS; });
   }
 
   // KOSync requests from CrossPoint do not include a client timestamp.
   if (!batchMode()) performSync();
+}
+
+void KOReaderSyncActivity::sendBookOrbitHighlights() {
+  const auto& account = bookorbit::Store::get();
+  if (!account.syncHighlights) return;
+  if (CLIPPINGS.loadForBook(epubPath, "", "", "epub")) {
+    const bool wasLoaded = epub != nullptr;
+    const auto started = millis();
+    bookorbit::syncHighlights(
+        account, CLIPPINGS, documentHash,
+        [this] {
+          {
+            RenderLock lock(*this);
+            statusMessage = tr(STR_SYNCING_CLIPPINGS);
+          }
+          if (!batchMode()) requestUpdate();
+          ensureEpubLoaded();
+          return epub;
+        },
+        [started] { return millis() - started >= BOOKORBIT_UPLOAD_BUDGET_MS; });
+    if (!wasLoaded) {
+      RenderLock lock(*this);
+      epub.reset();
+    }
+  }
+  CLIPPINGS.unload();
 }
 
 void KOReaderSyncActivity::performSync() {
@@ -305,6 +333,8 @@ void KOReaderSyncActivity::performSync() {
       return;
     }
   }
+
+  if (bookOrbit) sendBookOrbitHighlights();
 
   {
     RenderLock lock(*this);

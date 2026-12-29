@@ -103,6 +103,7 @@ class KOReaderSyncActivity final : public Activity, private UiAppHost {
   void releaseSavedBookWifi();
 
   void onWifiSelectionComplete(bool success);
+  void sendBookOrbitHighlights();
   void performSync();
   void performUpload();
   bool smartSyncEnabled() const;
