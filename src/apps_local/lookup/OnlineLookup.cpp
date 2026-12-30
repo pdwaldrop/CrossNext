@@ -2,6 +2,7 @@
 
 #include <ArduinoJson.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -50,16 +51,68 @@ std::string plainTitle(const std::string_view title) {
   return plain;
 }
 
+std::string withoutPossessive(std::string text) {
+  for (const std::string_view ending : {"'s", "\u2019s"})
+    if (text.size() > ending.size() && text.ends_with(ending)) text.resize(text.size() - ending.size());
+  return text;
+}
+
+bool isWordByte(const char value) {
+  const auto c = static_cast<unsigned char>(value);
+  return c >= 0x80 || std::isalnum(c);
+}
+
+// A capitalised word inside a sentence is a name; at the start it could be any word.
+bool isSingleName(const std::string& query, const std::string_view sentence) {
+  if (!std::isupper(static_cast<unsigned char>(query[0])) || query.find_first_of(" \n") != std::string::npos)
+    return false;
+  const auto first = std::find_if(sentence.begin(), sentence.end(), isWordByte) - sentence.begin();
+  return !sentence.substr(first).starts_with(query);
+}
+
+bool usesAsCommonWord(const std::string& text, std::string word) {
+  word[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(word[0])));
+  for (size_t at = 0; (at = text.find(word, at)) != std::string::npos; at += word.size())
+    if ((!at || !isWordByte(text[at - 1])) && !isWordByte(text[at + word.size()])) return true;
+  return false;
+}
+
+bool describesName(const std::string& text) {
+  const auto opening = std::string_view(text).substr(0, 250);
+  for (const char* kind : {"given name", "surname", "family name"})
+    if (opening.find(kind) != std::string_view::npos) return true;
+  return false;
+}
+
+bool containsWords(const std::string_view text, const std::string_view words, size_t minimum) {
+  const std::string plain = plainTitle(text);
+  size_t count = 0;
+  for (size_t at = 0; at < words.size();) {
+    const size_t end = std::min(words.find_first_of(" -\n", at), words.size());
+    const auto word = plainTitle(words.substr(at, end - at));
+    if (!word.empty() && plain.find(word) == std::string::npos) return false;
+    count += !word.empty();
+    at = end + 1;
+  }
+  return count >= minimum;
+}
+
+bool sameSubject(const std::string& query, const std::string& title) {
+  if (query.find_first_of(" \n") == std::string::npos) return plainTitle(query) == plainTitle(title);
+  return containsWords(title, query, 1) || containsWords(query, std::string_view(title).substr(0, title.find(" (")), 2);
+}
+
 // Characters often redirect to the book's own article, which says nothing about them.
-Status accepted(const std::string& query, const char* book, const Answer& answer) {
-  const auto title = plainTitle(answer.title);
-  return !title.empty() && title == plainTitle(book) && title != plainTitle(query) ? Status::OnlyBook : Status::Ok;
+bool isBookArticle(const std::string& query, const char* book, const std::string& title) {
+  const auto plain = plainTitle(title);
+  return !plain.empty() && plain == plainTitle(book) && plain != plainTitle(query);
 }
 
 }  // namespace
 
-Status wikipedia(const Transport& send, const std::string& query, const char* book, const char* languageTag,
-                 Answer& answer) {
+Status wikipedia(const Transport& send, const Passage& passage, const char* languageTag, Answer& answer) {
+  const std::string query = withoutPossessive(passage.selection);
+  const bool name = isSingleName(query, passage.sentence);
   const std::string site = "https://" + std::string(languageTag, std::strcspn(languageTag, "-")) + ".wikipedia.org";
   const std::string title = encode(query);
   std::string body;
@@ -69,10 +122,15 @@ Status wikipedia(const Transport& send, const std::string& query, const char* bo
       !std::strcmp(doc["type"] | "", "standard")) {
     answer = {doc["title"] | "", doc["extract"] | ""};
     trimEnd(answer.text);
-    if (!answer.text.empty()) return accepted(query, book, answer);
+    if (!answer.text.empty()) {
+      if (isBookArticle(query, passage.book, answer.title)) return Status::OnlyBook;
+      return name && (usesAsCommonWord(answer.text, query) || describesName(answer.text)) ? Status::NotFound
+                                                                                          : Status::Ok;
+    }
   } else if (code != 200 && code != 404) {
     return failure(code);
   }
+  if (name) return Status::NotFound;
 
   body.clear();
   doc.clear();
@@ -86,16 +144,23 @@ Status wikipedia(const Transport& send, const std::string& query, const char* bo
   if (!read(body, R"({"query":{"pages":[{"title":1,"extract":1,"index":1,"pageprops":{"disambiguation":1}}]}})", doc))
     return Status::Failed;
   int best = 0;
+  bool book = false;
   for (JsonObjectConst page : doc["query"]["pages"].as<JsonArrayConst>()) {
     const int rank = page["index"] | 99;
     if (page["pageprops"]["disambiguation"].is<const char*>() || (best && rank >= best)) continue;
     std::string text = page["extract"] | "";
     trimEnd(text);
-    if (text.empty()) continue;
+    std::string found = page["title"] | "";
+    const bool aboutBook = isBookArticle(query, passage.book, found);
+    book |= aboutBook;
+    if (text.empty() || aboutBook || !sameSubject(query, found)) {
+      if (answer.title.empty()) answer.title = std::move(found);
+      continue;
+    }
     best = rank;
-    answer = {page["title"] | "", std::move(text)};
+    answer = {std::move(found), std::move(text)};
   }
-  return best ? accepted(query, book, answer) : Status::NotFound;
+  return best ? Status::Ok : book ? Status::OnlyBook : Status::NotFound;
 }
 
 Status explain(const Transport& send, const Passage& passage, const char* language, const std::string& key,
@@ -103,12 +168,17 @@ Status explain(const Transport& send, const Passage& passage, const char* langua
   JsonDocument doc;
   doc["systemInstruction"]["parts"][0]["text"] =
       std::string(
-          "You help someone who is reading a book. Say what the selected text means in its sentence and at this point "
-          "in "
-          "the story. If it is in another language, translate it first. If it names or alludes to a person, place, "
-          "event or work, say briefly what that is. You may use what you know of the book, but only up to the reader's "
-          "position. Never reveal or hint at anything that comes later. If you are not sure, say so. Use plain text "
-          "without Markdown, at most 80 words, written in ") +
+          "You help someone who is reading a book. Explain the selected text as the author uses it at this point in "
+          "the "
+          "story. If it is in another language, translate it first. If it names or alludes to a person, place, event "
+          "or "
+          "work, say briefly what that is. You may use what you know of the book, but only up to the reader's "
+          "position. "
+          "Never reveal or hint at anything that comes later. If you are not sure, say so. Begin with the meaning "
+          "itself, "
+          "like a dictionary or a footnote. Never mention the sentence, passage, context, text or selection, so no "
+          "phrases such as \"in this sentence\", \"here\" or \"in this context\". Use plain text without Markdown, at "
+          "most 80 words, written in ") +
       language + ".";
   std::string prompt;
   const auto add = [&prompt](const char* label, const char* value) {

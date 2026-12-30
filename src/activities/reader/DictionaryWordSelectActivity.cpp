@@ -8,6 +8,7 @@
 
 #include "CrossPointSettings.h"
 #include "DictionaryDefinitionActivity.h"
+#include "apps_local/lookup/LookupLog.h"
 #include "components/UITheme.h"
 
 namespace {
@@ -69,6 +70,13 @@ void DictionaryWordSelectActivity::performLookup() {
                              : tr(STR_WORD_DEFINITION_SETUP);
   }
   if (found || missing) {
+    char preview[300];
+    vocabulary::copy(preview, sizeof(preview), definition.c_str());
+    const std::string nearby;
+    onlinelookup::logLookup(translate ? "translate" : "dictionary",
+                            {lookupText, source ? source->sentence : "", source ? source->book : "", "",
+                             source ? source->chapter : "", nearby, position.percent},
+                            found ? "ok" : "no match", {headword, preview});
     vocabulary::CaptureNotice notice;
     if (found && captureRequested && !source) {
       notice.attempted = true;

@@ -18,6 +18,7 @@
 
 #include "CrossPointSettings.h"
 #include "HapticFeedback.h"
+#include "apps_local/lookup/LookupLog.h"
 #include "apps_local/lookup/LookupSettings.h"
 #include "apps_local/ui/PixelMenuTheme.h"
 #include "apps_local/words/DictionaryHtml.h"
@@ -609,29 +610,35 @@ void DictionaryDefinitionActivity::lookUpOnline(const bool explain) {
   using onlinelookup::Status;
   onlinelookup::Answer answer;
   StrId message = StrId::STR_WIFI_CONN_FAILED;
-  bool ok = false, onlyBook = false;
+  bool ok = false, noArticle = false;
   if (wifi.connect(cancelled, {})) {
     WifiPowerSaveGuard awake;
     const auto send = onlinelookup::httpTransport(cancelled);
     const auto& settings = onlinelookup::Settings::get();
     auto status = Status::Failed;
+    std::string nearby;
+    if (explain && position.nearby) nearby = position.nearby();
+    const onlinelookup::Passage passage{selection,
+                                        source ? source->sentence : "",
+                                        source ? source->book : "",
+                                        source ? source->author : "",
+                                        source ? source->chapter : "",
+                                        nearby,
+                                        position.percent};
     if (explain) {
       if (!trustedtime::trustedNow()) trustedtime::syncNow(5000);
-      const std::string nearby = position.nearby ? position.nearby() : std::string();
-      status =
-          onlinelookup::explain(send,
-                                {selection, source ? source->sentence : "", source ? source->book : "",
-                                 source ? source->author : "", source ? source->chapter : "", nearby, position.percent},
-                                I18N.getLanguageName(I18N.getLanguage()), settings.key, settings.model, answer);
+      status = onlinelookup::explain(send, passage, I18N.getLanguageName(I18N.getLanguage()), settings.key,
+                                     settings.model, answer);
+      onlinelookup::logLookup("explain", passage, onlinelookup::statusName(status), answer);
     } else {
-      status = onlinelookup::wikipedia(send, selection, source ? source->book : "",
-                                       LANGUAGE_TAGS[static_cast<int>(I18N.getLanguage())], answer);
+      status = onlinelookup::wikipedia(send, passage, LANGUAGE_TAGS[static_cast<int>(I18N.getLanguage())], answer);
+      onlinelookup::logLookup("wikipedia", passage, onlinelookup::statusName(status), answer);
+      noArticle = status == Status::OnlyBook || status == Status::NotFound;
+      if (noArticle)
+        answer = {selection, status == Status::OnlyBook ? tr(STR_WIKIPEDIA_ONLY_BOOK) : tr(STR_WIKIPEDIA_NO_MATCH)};
     }
-    onlyBook = status == Status::OnlyBook;
-    if (onlyBook) answer = {selection, tr(STR_WIKIPEDIA_ONLY_BOOK)};
-    ok = onlyBook || status == Status::Ok;
-    message = status == Status::NotFound       ? StrId::STR_DICT_NOT_FOUND
-              : status == Status::KeyRejected  ? StrId::STR_AI_KEY_REJECTED
+    ok = noArticle || status == Status::Ok;
+    message = status == Status::KeyRejected    ? StrId::STR_AI_KEY_REJECTED
               : status == Status::ModelMissing ? StrId::STR_AI_MODEL_MISSING
               : status == Status::Busy         ? StrId::STR_LOOKUP_BUSY
               : status == Status::LowMemory    ? StrId::STR_DICT_LOW_MEMORY
@@ -654,7 +661,7 @@ void DictionaryDefinitionActivity::lookUpOnline(const bool explain) {
   view = View::Online;
   headword = std::move(answer.title);
   definition = std::move(answer.text);
-  if (!onlyBook) definition += explain ? "\n\nGemini" : "\n\nWikipedia";
+  if (!noArticle) definition += explain ? "\n\nGemini" : "\n\nWikipedia";
   htmlDefinition = false;
   noticeBrief = false;
   prepareDefinition();

@@ -76,10 +76,14 @@ Definitions and translations opened from the reader appear over the book page. T
 
 Both buttons use a saved Wi-Fi network, connect only when pressed, and turn Wi-Fi off when the panel closes. **Back** or a tap cancels a request. On button-only devices, press **Confirm** in the panel to choose them.
 
-- **Wikipedia** shows the introduction of the matching article in the interface language. It appears for selections of up to 100 bytes and needs no account. If the only match is the article about the book you are reading, the panel says so instead of showing it.
+- **Wikipedia** shows the introduction of the matching article in the interface language. It appears for selections of up to 100 bytes and needs no account. If the only match is the article about the book you are reading, the panel says so instead of showing it. It also says so when nothing clearly matches, which is common for a first name or surname on its own.
 - **Explain** asks Google Gemini what the selection means in its sentence, and translates it first if it is in another language. It appears after a key is saved in **Settings → Reading → AI Explain**. It takes the story so far into account and is told not to reveal anything later than your position. The selection, its sentence, up to 1,200 bytes of the text just before it, the book title, author, chapter and your position in the book are sent to Google. Answers can be wrong.
 
 Create a key in Google AI Studio. To paste it, open **File Transfer** on the reader, then the **Settings** page in a browser, and fill in **AI Explain**. The key is stored obfuscated on the SD card. **Model** defaults to `gemini-flash-lite-latest`.
+
+### Lookup Log
+
+To review lookup quality, create an empty file named `lookup-log.jsonl` in the root of the SD card. Each lookup then adds one JSON line with the query, its sentence, the book, the outcome and the result, including the title of a rejected Wikipedia article. It stops at 1 MB and never includes the API key. Delete the file to turn it off.
 
 HTML dictionaries that declare `sametypesequence=h` use the EPUB text-layout engine for semantic formatting such as headings, bold, italics, lists, and line breaks. Images and CSS styling are ignored. Definitions that are too large or cannot be laid out within the available memory fall back to plain text.
 

@@ -28,10 +28,11 @@ static const Transport fake = [](const char*, const std::string& url, const Head
   return reply.code;
 };
 
-static Status wiki(std::deque<Reply> script, Answer& answer, const std::string& query = "caf\xC3\xA9 & tea") {
+static Status wiki(std::deque<Reply> script, Answer& answer, const std::string& query = "caf\xC3\xA9 & tea",
+                   const char* sentence = "") {
   replies = std::move(script);
   urls.clear();
-  return wikipedia(fake, query, "The Picture of Dorian Gray: A Novel", "pt-BR", answer);
+  return wikipedia(fake, {query, sentence, "The Picture of Dorian Gray: A Novel", "", "", "", 0}, "pt-BR", answer);
 }
 
 static Status ask(Reply reply, Answer& answer) {
@@ -48,11 +49,25 @@ int main() {
   assert(urls.size() == 1 && urls[0] == "https://pt.wikipedia.org/api/rest_v1/page/summary/caf%C3%A9%20%26%20tea");
 
   const std::string found =
-      R"({"query":{"pages":[{"index":1,"title":"Mercury","extract":"may mean","pageprops":{"disambiguation":""}},)"
-      R"({"index":3,"title":"Freddie","extract":"Singer."},{"index":2,"title":"Planet","extract":"First planet."}]}})";
-  assert(wiki({{200, R"({"type":"disambiguation","title":"Mercury","extract":"x"})"}, {200, found}}, a) == Status::Ok);
-  assert(a.title == "Planet" && urls.size() == 2);
-  assert(wiki({{404, "{}"}, {200, found}}, a) == Status::Ok);
+      R"json({"query":{"pages":[{"index":1,"title":"Mercury","extract":"x","pageprops":{"disambiguation":""}},)json"
+      R"json({"index":3,"title":"Freddie","extract":"Singer."},)json"
+      R"json({"index":2,"title":"Mercury (planet)","extract":"First planet."}]}})json";
+  assert(wiki({{200, R"({"type":"disambiguation","title":"Mercury","extract":"x"})"}, {200, found}}, a, "mercury") ==
+         Status::Ok);
+  assert(a.title == "Mercury (planet)" && urls.size() == 2);
+  assert(wiki({{404, "{}"}, {200, found}}, a, "mercury") == Status::Ok);
+  assert(wiki({{404, "{}"}, {200, found}}, a, "quicksilver") == Status::NotFound);
+  assert(wiki({{404, "{}"}}, a, "Mercury", "He saw Mercury.") == Status::NotFound);
+
+  const Reply herb{200, R"({"type":"standard","title":"Basil","extract":"Basil, or great basil, is a herb."})"};
+  assert(wiki({herb}, a, "Basil", "\"No,\" said Basil.") == Status::NotFound);
+  assert(wiki({herb}, a, "Basil's", "He took Basil's hand.") == Status::NotFound);
+  assert(wiki({herb}, a, "basil", "He ate basil.") == Status::Ok);
+  assert(wiki({herb}, a, "Basil", "\"Basil is a herb.") == Status::Ok);
+  const Reply given{200, R"({"type":"standard","title":"Henry","extract":"Henry is a masculine given name."})"};
+  assert(wiki({given}, a, "Henry", "Ask Henry.") == Status::NotFound);
+  const Reply city{200, R"({"type":"standard","title":"London","extract":"London is the capital of England."})"};
+  assert(wiki({city}, a, "London", "She left London.") == Status::Ok);
   assert(wiki({{404, "{}"}, {200, R"({"batchcomplete":true})"}}, a) == Status::NotFound);
   assert(wiki({{404, "{}"}, {200, "not json"}}, a) == Status::Failed);
   assert(wiki({{429, ""}}, a) == Status::Busy);
