@@ -61,78 +61,67 @@ void DictionaryWordSelectActivity::performLookup() {
   const bool found = ok && lookupText.size() < DictionaryDefinitionActivity::MAX_QUERY_BYTES &&
                      dict.lookup(lookupText.c_str(), definition, headword, &result, showIndexing, this);
 
-  const bool missing =
-      !found && (ok ? result == Dictionary::LookupResult::NotFound : indexResult == Dictionary::IndexResult::Ok);
-  if (missing) {
+  const auto failure = [&] {
+    if (!ok) {
+      return indexResult == Dictionary::IndexResult::Ok
+                 ? (translate ? StrId::STR_WORD_TRANSLATION_SETUP : StrId::STR_WORD_DEFINITION_SETUP)
+             : indexResult == Dictionary::IndexResult::LowMemory ? StrId::STR_DICT_LOW_MEMORY
+                                                                 : StrId::STR_DICT_READ_FAILED;
+    }
+    switch (result) {
+      case Dictionary::LookupResult::NotFound:
+        return StrId::STR_DICT_NOT_FOUND;
+      case Dictionary::LookupResult::Decompress:
+        return StrId::STR_DICT_DECOMPRESS_ERROR;
+      case Dictionary::LookupResult::LowMemory:
+        return StrId::STR_DICT_LOW_MEMORY;
+      default:
+        return StrId::STR_DICT_READ_FAILED;
+    }
+  };
+  if (!found) {
     headword = lookupText;
-    definition = ok          ? tr(STR_DICT_NOT_FOUND)
-                 : translate ? tr(STR_WORD_TRANSLATION_SETUP)
-                             : tr(STR_WORD_DEFINITION_SETUP);
+    definition = I18N.get(failure());
   }
-  if (found || missing) {
-    char preview[300];
-    vocabulary::copy(preview, sizeof(preview), definition.c_str());
-    const std::string nearby;
-    onlinelookup::logLookup(translate ? "translate" : "dictionary",
-                            {lookupText, source ? source->sentence : "", source ? source->book : "", "",
-                             source ? source->chapter : "", nearby, position.percent},
-                            found ? "ok" : "no match", {headword, preview});
-    vocabulary::CaptureNotice notice;
-    if (found && captureRequested && !source) {
-      notice.attempted = true;
-      notice.status = vocabulary::Capture::Failed;
-    }
-    auto activity = makeUniqueNoThrow<DictionaryDefinitionActivity>(
-        renderer, mappedInput, std::move(headword), std::move(definition), found && dict.definitionsAreHtml(), notice);
-    if (!activity) {
-      LOG_ERR("DICT", "OOM: definition activity");
-      RenderLock lock;
-      popup = Popup::Error;
-      popupMsg = StrId::STR_DICT_LOW_MEMORY;
-      popupTime = millis();
-      requestUpdate();
-      return;
-    }
-    {
-      RenderLock lock;
-      popup = Popup::None;
-      activity->showOverPage(std::move(page), fontId, marginLeft, marginTop, selection);
-    }
-    if (ok) activity->enableLookup(dict, lookupText);
-    activity->offerOnline(lookupText, found, std::move(position));
-    if (source) {
-      source->purpose = translate ? vocabulary::Purpose::Language : vocabulary::Purpose::Vocabulary;
-      if (!vocabulary::copy(source->surface, sizeof(source->surface), lookupText.c_str())) source->surface[0] = 0;
-      activity->offerVocabulary(std::move(source), dictionaryName, sourceLanguage.c_str());
-    }
-    startActivityForResult(std::move(activity), [this](const ActivityResult&) { finish(); });
+  char preview[300];
+  vocabulary::copy(preview, sizeof(preview), definition.c_str());
+  const std::string nearby;
+  onlinelookup::logLookup(translate ? "translate" : "dictionary",
+                          {lookupText, source ? source->sentence : "", source ? source->book : "", "",
+                           source ? source->chapter : "", nearby, position.percent},
+                          found                                                ? "ok"
+                          : ok && result == Dictionary::LookupResult::NotFound ? "no match"
+                                                                               : "failed",
+                          {headword, preview});
+  vocabulary::CaptureNotice notice;
+  if (found && captureRequested && !source) {
+    notice.attempted = true;
+    notice.status = vocabulary::Capture::Failed;
+  }
+  auto activity = makeUniqueNoThrow<DictionaryDefinitionActivity>(
+      renderer, mappedInput, std::move(headword), std::move(definition), found && dict.definitionsAreHtml(), notice);
+  if (!activity) {
+    LOG_ERR("DICT", "OOM: definition activity");
+    RenderLock lock;
+    popup = Popup::Error;
+    popupMsg = StrId::STR_DICT_LOW_MEMORY;
+    popupTime = millis();
+    requestUpdate();
     return;
   }
-  // A word that WAS found but couldn't be read is a real error — and we
-  // distinguish decompression from a low-memory allocation from a generic
-  // read error.
-  RenderLock lock;
-  popup = Popup::Error;
-  if (!ok) {
-    // An index build allocates a scan buffer, so it fails the same way lookups
-    // do on a fragmented heap — name that rather than a generic error.
-    popupMsg =
-        indexResult == Dictionary::IndexResult::LowMemory ? StrId::STR_DICT_LOW_MEMORY : StrId::STR_DICT_READ_FAILED;
-  } else {
-    switch (result) {
-      case Dictionary::LookupResult::Decompress:
-        popupMsg = StrId::STR_DICT_DECOMPRESS_ERROR;
-        break;
-      case Dictionary::LookupResult::LowMemory:
-        popupMsg = StrId::STR_DICT_LOW_MEMORY;
-        break;
-      default:
-        popupMsg = StrId::STR_DICT_READ_FAILED;
-        break;
-    }
+  {
+    RenderLock lock;
+    popup = Popup::None;
+    activity->showOverPage(std::move(page), fontId, marginLeft, marginTop, selection);
   }
-  popupTime = millis();
-  requestUpdate();
+  if (ok) activity->enableLookup(dict, lookupText);
+  activity->offerOnline(lookupText, found, std::move(position));
+  if (source) {
+    source->purpose = translate ? vocabulary::Purpose::Language : vocabulary::Purpose::Vocabulary;
+    if (!vocabulary::copy(source->surface, sizeof(source->surface), lookupText.c_str())) source->surface[0] = 0;
+    activity->offerVocabulary(std::move(source), dictionaryName, sourceLanguage.c_str());
+  }
+  startActivityForResult(std::move(activity), [this](const ActivityResult&) { finish(); });
 }
 
 void DictionaryWordSelectActivity::loop() {

@@ -25,6 +25,12 @@ bool extractEntry(const char* path, uint32_t offset, uint32_t size, HalFile& out
   const auto& bytes = testStorage.files.at(path);
   return offset <= bytes.size() && size <= bytes.size() - offset && out.write(bytes.data() + offset, size) == size;
 }
+bool extractEntry(const char* path, uint32_t offset, std::span<uint8_t> out, ExtractError*) {
+  const auto& bytes = testStorage.files.at(path);
+  if (offset > bytes.size() || out.size() > bytes.size() - offset) return false;
+  std::copy_n(bytes.begin() + offset, out.size(), out.begin());
+  return true;
+}
 }  // namespace DictZip
 static unsigned checks = 0;
 #define CHECK(x)                                  \

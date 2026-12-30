@@ -563,7 +563,8 @@ bool Dictionary::readDefinition(const DictLocation& location, std::string& out, 
   }
 
   // std::string growth aborts on OOM under -fno-exceptions.
-  if (out.capacity() < start + size && ESP.getMaxAllocHeap() < start + size + DEFINITION_HEAP_HEADROOM_BYTES) {
+  if (out.capacity() < start + size &&
+      HalMemory::getDefaultHeap().largestBlockBytes < start + size + DEFINITION_HEAP_HEADROOM_BYTES) {
     LOG_ERR("DICT", "Low heap for %lu byte definition", static_cast<unsigned long>(size));
     return fail(LookupResult::LowMemory);
   }
@@ -680,7 +681,8 @@ bool Dictionary::readDefinitions(LookupSession& session, const DictLocation& fir
     }
     if (written != bytes) return fail(LookupResult::ReadError);
     // Dictzip's window/chunk buffers are released before allocating the output.
-    if (out.capacity() < written && ESP.getMaxAllocHeap() < written + DEFINITION_HEAP_HEADROOM_BYTES)
+    if (out.capacity() < written &&
+        HalMemory::getDefaultHeap().largestBlockBytes < written + DEFINITION_HEAP_HEADROOM_BYTES)
       return fail(LookupResult::LowMemory);
     if (memory) {
       out.assign(reinterpret_cast<const char*>(memory.get()), written);
@@ -695,7 +697,7 @@ bool Dictionary::readDefinitions(LookupSession& session, const DictLocation& fir
   if (parts == 1) return readDefinition(first, out, outResult);
   // One cold allocation, capped at 64 KiB; stream both passes rather than keep
   // a second definition buffer or a dynamically growing list of locations.
-  if (out.capacity() < bytes && ESP.getMaxAllocHeap() < bytes + DEFINITION_HEAP_HEADROOM_BYTES)
+  if (out.capacity() < bytes && HalMemory::getDefaultHeap().largestBlockBytes < bytes + DEFINITION_HEAP_HEADROOM_BYTES)
     return fail(LookupResult::LowMemory);
   out.reserve(bytes);
   auto part = first;
