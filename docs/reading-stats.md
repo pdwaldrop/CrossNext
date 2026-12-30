@@ -71,7 +71,7 @@ The host suites under `host-tests/reading-cloud` and `host-tests/reading-progres
 
 ## BookOrbit reading
 
-With **Show BookOrbit reading in Stats** enabled in the BookOrbit settings, the Sync button reads the finished books, daily totals and best streak of the configured BookOrbit account, then sends new local sessions if **Send reading stats** is on. The result replaces `/.crosspoint/reading-history/elsewhere.bin` only when every request succeeds. It holds 8 bytes per day and 232 bytes per finished book. The local journal stays the source for sessions, pages, averages and per-book time. Averages leave out time read elsewhere because its sessions are unknown. A book reopened on this device stays unfinished unless BookOrbit records a later finish.
+With **Reading stats** set to **Both ways** in the BookOrbit settings, the Sync button reads the finished books, daily totals and best streak of the configured BookOrbit account, then sends new local sessions. The result replaces `/.crosspoint/reading-history/elsewhere.bin` only when every request succeeds. It holds 8 bytes per day and 232 bytes per finished book. The local journal stays the source for sessions, pages, averages and per-book time. Averages leave out time read elsewhere because its sessions are unknown. A book reopened on this device stays unfinished unless BookOrbit records a later finish.
 
 ## Persistence and resources
 

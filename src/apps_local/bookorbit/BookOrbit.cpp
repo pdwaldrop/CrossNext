@@ -128,8 +128,8 @@ bool Store::fromJson(JsonVariantConst doc) {
   syncOnWake = doc["syncOnWake"] | false;
   syncStats = doc["syncStats"] | false;
   syncHighlights = doc["syncHighlights"] | false;
-  pullStats = doc["pullStats"] | false;
-  pullHighlights = doc["pullHighlights"] | false;
+  pullStats = syncStats && (doc["pullStats"] | false);
+  pullHighlights = syncHighlights && (doc["pullHighlights"] | false);
   return true;
 }
 
