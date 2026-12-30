@@ -5927,6 +5927,7 @@ STR_GOAL_RESET_CONFIRM: "Clear the goal, its calendar and streak? Reading statis
 
 STR_STATS_SCOPE_TITLE: "Statistics period"
 STR_STATS_ALL_TIME: "All time"
+STR_STATS_THIS_READER: "This reader"
 STR_STATS_YEAR_UNAVAILABLE: "This imported history has no complete data for this year. Select All time."
 
 

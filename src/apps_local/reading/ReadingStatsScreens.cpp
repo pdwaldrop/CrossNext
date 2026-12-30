@@ -335,9 +335,11 @@ void summary(Context& s, fui::Rect r, const Model& m) {
   dashboard::hit(s.screen, scope, ChooseStatsScope);
   auto stats = wide ? fui::makeRect(main.right() + gap, r.y, r.right() - main.right() - gap, r.height * 46 / 100)
                     : fui::makeRect(r.x, main.bottom() + gap, r.width, r.height * 34 / 100);
-  if (lifetimeMetrics) {
+  const bool elsewhere = seconds != metricSeconds;
+  if (lifetimeMetrics || elsewhere) {
     const int scopeHeight = s.target().lineHeight(3) + 4;
-    text(s, fui::makeRect(stats.x, stats.y, stats.width, scopeHeight), tr(STR_STATS_ALL_TIME), 3);
+    text(s, fui::makeRect(stats.x, stats.y, stats.width, scopeHeight),
+         lifetimeMetrics ? tr(STR_STATS_ALL_TIME) : tr(STR_STATS_THIS_READER), 3);
     stats.y += scopeHeight;
     stats.height -= scopeHeight;
   }
@@ -751,6 +753,7 @@ void periodDetails(Context& s, fui::Rect r, const Model& m) {
   std::snprintf(label, sizeof(label), tr(STR_STATS_AS_OF), dateValue);
   prose(s, fui::makeRect(strip.x + 14, strip.bottom() - 28, strip.width - 28, 24), label, fui::TextAlign::Left);
 }
+bool readHere(const readingstats::Book& book) { return book.seconds || book.lastEpoch; }
 void bookDetails(Context& s, fui::Rect r, const Model& m) {
   const auto& b = *m.detail;
   const bool wide = r.width > r.height;
@@ -789,15 +792,26 @@ void bookDetails(Context& s, fui::Rect r, const Model& m) {
   const auto metrics = wide ? fui::makeRect(r.right() + 12, whole.y, whole.right() - r.right() - 12, whole.height)
                             : fui::makeRect(r.x, r.y, r.width, r.height * 65 / 100);
   const int mainH = metrics.height * 40 / 100, gap = 10;
-  timeMetric(s, fui::makeRect(metrics.x, metrics.y, metrics.width, mainH), tr(STR_READING_TOTAL), b.seconds, false,
-             true, true);
+  const auto total = fui::makeRect(metrics.x, metrics.y, metrics.width, mainH);
+  const bool known = readHere(b);
+  if (known)
+    timeMetric(s, total, tr(STR_READING_TOTAL), b.seconds, false, true, true);
+  else
+    metric(s, total, tr(STR_READING_TOTAL), "--", statsart::clock);
   const auto cards = fui::makeRect(metrics.x, metrics.y + mainH + gap, metrics.width, metrics.height - mainH - gap);
   const int h = (cards.height - gap) / 2, w = (cards.width - gap) / 2;
-  numberMetric(s, fui::makeRect(cards.x, cards.y, w, h), tr(STR_READING_SESSIONS), b.sessions, statsart::sessions);
-  timeMetric(s, fui::makeRect(cards.x + w + gap, cards.y, w, h), tr(STR_READING_AVERAGE),
-             b.sessions ? b.seconds / b.sessions : 0, true);
-  std::snprintf(label, sizeof(label), "%.1f", b.seconds ? b.pages * 60.0 / b.seconds : 0.0);
-  localizeDecimal(label);
+  const auto sessions = fui::makeRect(cards.x, cards.y, w, h),
+             average = fui::makeRect(cards.x + w + gap, cards.y, w, h);
+  if (known) {
+    numberMetric(s, sessions, tr(STR_READING_SESSIONS), b.sessions, statsart::sessions);
+    timeMetric(s, average, tr(STR_READING_AVERAGE), b.sessions ? b.seconds / b.sessions : 0, true);
+    std::snprintf(label, sizeof(label), "%.1f", b.seconds ? b.pages * 60.0 / b.seconds : 0.0);
+    localizeDecimal(label);
+  } else {
+    metric(s, sessions, tr(STR_READING_SESSIONS), "--", statsart::sessions);
+    metric(s, average, tr(STR_READING_AVERAGE), "--", statsart::clock);
+    std::snprintf(label, sizeof(label), "--");
+  }
   metric(s, fui::makeRect(cards.x, cards.y + h + gap, w, h), tr(STR_READING_SPEED), label, statsart::book);
   const auto remaining = fui::makeRect(cards.x + w + gap, cards.y + h + gap, w, h);
   if (b.completed || b.progressBp)
@@ -829,7 +843,11 @@ void bookDetails(Context& s, fui::Rect r, const Model& m) {
         line, style);
   }
 }
-void bookMinutes(Context& s, fui::Rect r, uint64_t seconds) {
+void bookMinutes(Context& s, fui::Rect r, uint64_t seconds, bool known) {
+  if (!known) {
+    prose(s, r, "--", fui::TextAlign::Center, 0);
+    return;
+  }
   char label[24];
   std::snprintf(label, sizeof(label), "%llu", static_cast<unsigned long long>(seconds / 60));
   const int unitH = std::min(18, int(r.height) / 2);
@@ -968,7 +986,7 @@ void books(Context& s, fui::Rect r, const Model& m) {
             label, fui::TextAlign::Left, 3);
     }
     s.target().line({int16_t(divider), int16_t(row.y + 12)}, {int16_t(divider), int16_t(row.bottom() - 12)}, 2, black);
-    bookMinutes(s, fui::makeRect(divider + 5, row.y, timeW - 30, row.height), seconds);
+    bookMinutes(s, fui::makeRect(divider + 5, row.y, timeW - 30, row.height), seconds, m.bookDays || readHere(b));
     const auto arrow = fui::makeRect(row.right() - 27, row.y + (row.height - 30) / 2, 22, 30);
     const bool focused = !s.screen.device().hasTouch && n == m.selected;
     if (focused) lightui::surface(s.target(), arrow, black);

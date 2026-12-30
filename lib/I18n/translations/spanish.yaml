@@ -5881,6 +5881,7 @@ STR_GOAL_RESET_CONFIRM: "¿Borrar la meta, su calendario y su racha? Las estadí
 
 STR_STATS_SCOPE_TITLE: "Periodo de estadísticas"
 STR_STATS_ALL_TIME: "Todo"
+STR_STATS_THIS_READER: "Este lector"
 STR_STATS_YEAR_UNAVAILABLE: "Este historial importado no tiene datos completos de este año. Selecciona Todo."
 
 
