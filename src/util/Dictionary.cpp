@@ -597,7 +597,8 @@ bool Dictionary::readDefinition(const DictLocation& location, std::string& out, 
 }
 
 bool Dictionary::readDefinitions(LookupSession& session, const DictLocation& first, const char* headword,
-                                 std::string& out, LookupResult* outResult) {
+                                 const char* preferred, std::string& out, TextRange& preferredText,
+                                 LookupResult* outResult) {
   const uint32_t tail = static_cast<uint32_t>(session.idx.position());
   const auto nextPart = [&]() {
     DictLocation part;
@@ -630,7 +631,12 @@ bool Dictionary::readDefinitions(LookupSession& session, const DictLocation& fir
     if (!part.found) break;
     const size_t remaining = MAX_DEFINITION_BYTES - bytes;
     if (remaining <= separator) break;
-    bytes += separator + std::min(size_t(part.size), remaining - separator);
+    const size_t start = bytes + separator;
+    bytes = start + std::min(size_t(part.size), remaining - separator);
+    if (std::strcmp(wordBuf, preferred) == 0) {
+      if (!preferredText.end) preferredText.start = start;
+      preferredText.end = bytes;
+    }
     ++parts;
   }
   if (!session.idx.seekSet(tail)) return fail(LookupResult::ReadError);
@@ -809,7 +815,22 @@ bool Dictionary::lookup(const char* word, std::string& definitionOut, std::strin
       }
     }
     if (location.found) {
-      if (!readDefinitions(session, location, matchedHeadwordOut.c_str(), definitionOut, outResult)) return false;
+      const auto span = wordedges::trim(word);
+      std::string preferred(word + span.first, span.end - span.first);
+      if (StringUtils::asciiCaseCmp(preferred.c_str(), matchedHeadwordOut.c_str()) != 0)
+        preferred = cleanWord(matchedHeadwordOut.c_str());
+      TextRange text;
+      if (!readDefinitions(session, location, matchedHeadwordOut.c_str(), preferred.c_str(), definitionOut, text,
+                           outResult))
+        return false;
+      if (matchedHeadwordOut != preferred && text.end && text.end <= definitionOut.size()) {
+        // Show the entry with the same capitals first: "Basil" before "BASIL".
+        const auto begin = definitionOut.begin();
+        const size_t separator = htmlDefinitions ? 5 : 2;
+        std::rotate(begin, begin + text.start, begin + text.end);
+        std::rotate(begin + (text.end - text.start), begin + text.end - separator, begin + text.end);
+        matchedHeadwordOut = std::move(preferred);
+      }
       setResult(LookupResult::Found);
       return true;
     }

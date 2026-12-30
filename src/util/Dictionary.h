@@ -170,8 +170,12 @@ class Dictionary {
   // Append the definition at location. On failure returns false and, if outResult
   // is given, sets it to the specific reason (Decompress / LowMemory / ReadError).
   bool readDefinition(const DictLocation& location, std::string& out, LookupResult* outResult = nullptr);
-  bool readDefinitions(LookupSession& session, const DictLocation& first, const char* headword, std::string& out,
-                       LookupResult* outResult);
+  struct TextRange {
+    size_t start = 0;
+    size_t end = 0;
+  };
+  bool readDefinitions(LookupSession& session, const DictLocation& first, const char* headword, const char* preferred,
+                       std::string& out, TextRange& preferredText, LookupResult* outResult);
   static void stemVariants(const std::string& word, std::vector<std::string>& out);
 
   // Read a null-terminated word from an open file into buf (max bufSize-1

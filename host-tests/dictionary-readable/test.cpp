@@ -99,6 +99,31 @@ void lookupTests(bool compressed, bool html) {
   CHECK(!dictionary.lookup("absent", value, headword) && value.empty());
   CHECK(dictionary.lookup("later", value, headword) && value == "after");
 }
+void capitalsTests() {
+  testStorage = TestStorage{};
+  testStorage.directories.insert("/.crosspoint");
+  const std::string ifo = "sametypesequence=h\n";
+  testStorage.files["/test.ifo"] = {ifo.begin(), ifo.end()};
+  auto& index = testStorage.files["/test.idx"];
+  auto& data = testStorage.files["/test.dict"];
+  for (const auto& entry : {std::pair{"BASIL", "acronym"}, {"Basil", "name"}, {"Basil", "saint"}, {"basil", "herb"}}) {
+    index.insert(index.end(), entry.first, entry.first + std::strlen(entry.first) + 1);
+    be32(index, data.size());
+    be32(index, std::strlen(entry.second));
+    data.insert(data.end(), entry.second, entry.second + std::strlen(entry.second));
+  }
+  Dictionary dictionary;
+  CHECK(dictionary.open("test") && dictionary.buildIndex());
+  std::string value, headword;
+  CHECK(dictionary.lookup("Basil,", value, headword));
+  CHECK(headword == "Basil" && value == "name<hr/>saint<hr/>acronym<hr/>herb");
+  CHECK(dictionary.lookup("basil", value, headword));
+  CHECK(headword == "basil" && value == "herb<hr/>acronym<hr/>name<hr/>saint");
+  CHECK(dictionary.lookup("BASIL", value, headword));
+  CHECK(headword == "BASIL" && value == "acronym<hr/>name<hr/>saint<hr/>herb");
+  CHECK(dictionary.lookup("bASil", value, headword) && headword == "BASIL");
+  CHECK(dictionary.lookup("basils", value, headword) && headword == "basil");
+}
 void htmlTests() {
   std::string country =
       "<div>/<font color=\"gray\">ˈkʌntɹi</font>/<br><div><font class=\"grammar\">noun</font></div>"
@@ -209,6 +234,7 @@ int main() {
   lookupTests(false, false);
   lookupTests(false, true);
   lookupTests(true, true);
+  capitalsTests();
   install(false, true, true);
   Dictionary dictionary;
   CHECK(dictionary.open("test"));
