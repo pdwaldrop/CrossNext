@@ -29,6 +29,7 @@ constexpr size_t MAX_BATCH = 20;
 constexpr size_t MAX_BATCH_BYTES = 12 * 1024;
 constexpr auto MAX_BATCH_TIME = std::chrono::seconds(4);
 constexpr int MAX_ROUNDS = 100;
+constexpr char HEX_DIGITS[] = "0123456789abcdef";
 constexpr time_t CLOCK_SET_AFTER = 1577836800;
 
 using Key = std::array<uint8_t, 16>;
@@ -108,10 +109,9 @@ Key keyOf(const char* time, std::string_view place) {
 }
 
 void appendHex(std::string& body, const Key& key) {
-  static constexpr char DIGITS[] = "0123456789abcdef";
   for (const uint8_t byte : key) {
-    body += DIGITS[byte >> 4];
-    body += DIGITS[byte & 15];
+    body += HEX_DIGITS[byte >> 4];
+    body += HEX_DIGITS[byte & 15];
   }
 }
 
@@ -120,9 +120,9 @@ void appendString(std::string& body, const char* key, const char* value) {
   for (; *value; ++value) {
     const char c = *value;
     if (static_cast<unsigned char>(c) < 0x20) {
-      char escaped[7];
-      snprintf(escaped, sizeof(escaped), "\\u%04x", c);
-      body += escaped;
+      body += "\\u00";
+      body += HEX_DIGITS[c >> 4];
+      body += HEX_DIGITS[c & 15];
     } else {
       if (c == '"' || c == '\\') body += '\\';
       body += c;
