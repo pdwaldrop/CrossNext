@@ -420,7 +420,7 @@ void ReadingStatsSyncActivity::render(RenderLock&&) {
   model.books = books;
   model.progress = phase == Phase::Progress;
   model.setup = !fromCrossInk && !fromBookOrbit && (!KOREADER_STORE.hasCredentials() || result == Result::AuthFailed);
-  if (fromBookOrbit) model.title = tr(STR_BOOKORBIT);
+  if (fromBookOrbit) model.title = model.headline = tr(STR_BOOKORBIT);
   if (fromCrossInk) {
     model.title = tr(STR_CROSSINK_HISTORY);
     model.headline = tr(STR_CROSSINK_HISTORY);

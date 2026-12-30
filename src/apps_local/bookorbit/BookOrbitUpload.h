@@ -20,6 +20,7 @@ using UploadPost = std::function<int(const std::string& body, std::string& respo
 using Fetch = std::function<int(const char* method, const std::string& path, const std::string& body,
                                 const JsonDocument& filter, JsonDocument& result)>;
 
+std::string beginDeviceBody(const UploadTarget& target);
 std::string beginUploadBody(const UploadTarget& target);
 
 enum class UploadAnswer : uint8_t { Invalid, Accepted, NoMatch };

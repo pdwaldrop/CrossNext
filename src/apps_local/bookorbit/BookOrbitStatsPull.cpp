@@ -127,7 +127,7 @@ class Pull {
     filter["matches"][0]["bookId"] = true;
     for (uint32_t at = 0; at < localCount; at += MATCH_BATCH) {
       const uint32_t end = std::min(localCount, at + MATCH_BATCH);
-      std::string body = R"({"deviceId":")" + target.deviceId + R"(","hashes":[)";
+      std::string body = beginDeviceBody(target) + R"(,"hashes":[)";
       for (uint32_t n = at; n < end; ++n) body.append(n > at ? ",\"" : "\"").append(local[n].document) += '"';
       body += "]}";
       JsonDocument data;

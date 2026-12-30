@@ -2,10 +2,12 @@
 
 namespace bookorbit {
 
-std::string beginUploadBody(const UploadTarget& target) {
+std::string beginDeviceBody(const UploadTarget& target) {
   return R"({"deviceId":")" + target.deviceId + R"(","deviceModel":"CrossNext","pluginVersion":")" + target.firmware +
-         R"(","books":[)";
+         '"';
 }
+
+std::string beginUploadBody(const UploadTarget& target) { return beginDeviceBody(target) + R"(,"books":[)"; }
 
 UploadAnswer readUploadAnswer(const std::string& response) {
   if (response.starts_with(R"({"results":[{)")) return UploadAnswer::Accepted;

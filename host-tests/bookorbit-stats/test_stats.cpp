@@ -102,12 +102,21 @@ void sendsNewSessionsOnce() {
   CHECK(upload(server) == UploadResult::Done && server.bodies.size() == 2 && server.seconds == 780);
 }
 
-void olderSessionsKeepTheirTime() {
+void sessionsWithoutAStartStayHere() {
   reset();
   Server server;
+  const auto passed = [] {
+    readingstats::Repository journal;
+    readingstats::Record scratch;
+    return bookorbit::uploadedThrough(journal, scratch, 1);
+  };
+  const auto start = passed();
   CHECK(readingstats::recordSession(A.c_str(), "Title", "Author", T0, 300, 4, 700));
+  CHECK(upload(server) == UploadResult::Done && server.bodies.empty());
+  CHECK(passed() == start + readingstats::kRecordBytes);
+  read(A, T0 + 4000, 60, 700, 800);
   CHECK(upload(server) == UploadResult::Done);
-  CHECK(server.events.size() == 1 && server.seconds == 300 && server.events.count({A, 700, T0}));
+  CHECK(server.events.size() == 2 && server.seconds == 60 && server.events.count({A, 700, T0 + 4000}));
 }
 
 void completionsAreNotReading() {
@@ -231,7 +240,7 @@ int main(int argc, char**) {
     return 0;
   }
   sendsNewSessionsOnce();
-  olderSessionsKeepTheirTime();
+  sessionsWithoutAStartStayHere();
   completionsAreNotReading();
   splitsLongHistories();
   lostAnswersDoNotCountTwice();

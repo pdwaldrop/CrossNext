@@ -90,14 +90,10 @@ void addEvent(std::string& body, uint16_t progressBp, int64_t startTime, uint32_
 
 void addSession(std::string& body, const readingstats::Record& record) {
   const auto seconds = std::min(record.seconds, MAX_EVENT_SECONDS);
-  if (record.startProgressBp) {
-    // The second point carries no time. It gives BookOrbit the progress made in the session.
-    addEvent(body, *record.startProgressBp, record.epoch, seconds);
-    body += ',';
-    addEvent(body, record.book.progressBp, record.epoch + seconds, 0);
-  } else {
-    addEvent(body, record.book.progressBp, record.epoch, seconds);
-  }
+  // The second point carries no time. It gives BookOrbit the progress made in the session.
+  addEvent(body, *record.startProgressBp, record.epoch, seconds);
+  body += ',';
+  addEvent(body, record.book.progressBp, record.epoch + seconds, 0);
 }
 
 }  // namespace
@@ -125,6 +121,7 @@ UploadResult uploadSessions(readingstats::Repository& journal, const UploadTarge
     std::string body = beginUploadBody(target);
     char book[sizeof(record.book.document)] = {};
     int sessions = 0;
+    const auto sentThrough = checkpoint.offset;
     while (sessions < MAX_SESSIONS) {
       const auto status = journal.next(record);
       if (status == ScanResult::Error) {
@@ -136,7 +133,8 @@ UploadResult uploadSessions(readingstats::Repository& journal, const UploadTarge
         break;
       }
       if (status != ScanResult::Record) continue;
-      if (record.kind == RecordKind::Session) {
+      // Without a start position, BookOrbit cannot match a session to the copy a plugin sent.
+      if (record.kind == RecordKind::Session && record.startProgressBp) {
         if (std::strcmp(book, record.book.document) != 0) {
           std::memcpy(book, record.book.document, sizeof(book));
           body.append(sessions ? R"(]},{"hash":")" : R"({"hash":")").append(book).append(R"(","events":[)");
@@ -150,14 +148,15 @@ UploadResult uploadSessions(readingstats::Repository& journal, const UploadTarge
       checkpoint.lastRecord = fingerprint(record);
     }
     journal.close();
-    if (!sessions) break;
-    body += "]}]}";
-
-    std::string response;
-    const int status = post(body, response);
-    if (status == 404 || status == 405) return UploadResult::Unsupported;
-    if (status < 200 || status >= 300 || readUploadAnswer(response) == UploadAnswer::Invalid)
-      return cancelled && cancelled() ? UploadResult::Cancelled : UploadResult::Failed;
+    if (checkpoint.offset == sentThrough) break;
+    if (sessions) {
+      body += "]}]}";
+      std::string response;
+      const int status = post(body, response);
+      if (status == 404 || status == 405) return UploadResult::Unsupported;
+      if (status < 200 || status >= 300 || readUploadAnswer(response) == UploadAnswer::Invalid)
+        return cancelled && cancelled() ? UploadResult::Cancelled : UploadResult::Failed;
+    }
     if (!saveCheckpoint(checkpoint)) {
       LOG_ERR("ORBIT", "Could not save statistics checkpoint");
       return UploadResult::Failed;

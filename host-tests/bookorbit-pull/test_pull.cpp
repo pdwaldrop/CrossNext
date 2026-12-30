@@ -64,7 +64,8 @@ struct Server {
       for (int n = 0; n < WINDOW; ++n)
         out["readingYear"]["minutes"].add(minutes.count(start + n) ? minutes[start + n] : 0);
     } else if (path == "/plugin/match-check") {
-      CHECK(in["hashes"].size() >= 1 && in["hashes"].size() <= 500 && in["deviceId"] == "crossnext-a1b2c3");
+      CHECK(in["hashes"].size() >= 1 && in["hashes"].size() <= 500 && in["deviceId"] == "crossnext-a1b2c3" &&
+            in["deviceModel"].is<const char*>() && in["pluginVersion"].is<const char*>());
       out["matches"].to<JsonArray>();
       for (const char* hash : in["hashes"].as<JsonArrayConst>())
         if (library.count(hash)) {
