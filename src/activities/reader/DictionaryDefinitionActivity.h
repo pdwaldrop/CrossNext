@@ -9,8 +9,10 @@
 #include <vector>
 
 #include "activities/Activity.h"
+#include "apps_local/bookorbit/BookOrbit.h"
 #include "apps_local/words/DictionaryScreen.h"
 #include "apps_local/words/VocabularyStorage.h"
+#include "components/OptionPopup.h"
 #include "components/UiAppHost.h"
 #include "util/ButtonNavigator.h"
 #include "util/Dictionary.h"
@@ -21,6 +23,8 @@
 // page renders spans of the original string, so no per-line copies are held.
 class DictionaryDefinitionActivity final : public Activity, protected UiAppHost {
  public:
+  static constexpr size_t MAX_QUERY_BYTES = 192;
+
   explicit DictionaryDefinitionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string headword,
                                         std::string definition, bool htmlDefinition = false,
                                         vocabulary::CaptureNotice captureNotice = {})
@@ -32,6 +36,7 @@ class DictionaryDefinitionActivity final : public Activity, protected UiAppHost 
         captureNotice(captureNotice) {}
 
   void enableLookup(Dictionary& dictionary, const std::string& query);
+  void offerOnline(std::string text, bool defined);
   void onEnter() override;
   void onExit() override;
   void loop() override;
@@ -74,8 +79,12 @@ class DictionaryDefinitionActivity final : public Activity, protected UiAppHost 
   void goBack();
   void showLookupMessage(StrId message);
 
+  void lookUpOnline(bool explain);
+  bool canUseWikipedia() const;
+  bool canExplain() const;
+  const char* saveLabel() const;
+
   static constexpr size_t MAX_LOOKUP_DEPTH = 16;
-  static constexpr size_t MAX_QUERY_BYTES = 192;
   struct HistoryEntry {
     char query[MAX_QUERY_BYTES]{};
     int page = 0;
@@ -85,8 +94,14 @@ class DictionaryDefinitionActivity final : public Activity, protected UiAppHost 
   size_t historyDepth = 0;
   Dictionary* lookupDictionary = nullptr;
   char currentQuery[MAX_QUERY_BYTES]{};
-  enum class Navigation : uint8_t { None, Lookup, Back };
+  enum class Navigation : uint8_t { None, Lookup, Back, Wikipedia, Explain };
   Navigation navigation = Navigation::None;
+  enum class View : uint8_t { Definition, Missing, Online, Recursed };
+  View view = View::Definition;
+  bool hasDefinition = true;
+  std::string selection;
+  bookorbit::SyncConnection wifi;
+  OptionPopup actionPopup;
   std::string pendingWord;
   StrId lookupMessage = StrId::STR_DICT_NOT_FOUND;
   unsigned long lookupMessageAt = 0;

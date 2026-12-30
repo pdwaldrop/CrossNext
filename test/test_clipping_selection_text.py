@@ -113,7 +113,7 @@ struct Renderer {
 };
 struct Theme {
   void drawSelectionHandle(const Renderer&, Rect, bool) const {}
-  void drawSelectionActions(const Renderer&, Rect, bool) const {}
+  void drawSelectionActions(const Renderer&, Rect, int) const {}
 } GUI;
 struct Input { bool hasTouch() const { return false; } };
 using GfxRenderer = Renderer;
@@ -299,7 +299,7 @@ int main() {
   loadLine(activity, ltr, false);
   expect(activity, 0, 3, "alpha אחד שני beta");
   activity.rangeStart = 1; activity.selected = 2;
-  assert(activity.selectionActionCount() == 1);
+  assert(activity.selectionActionCount() == 3);
   const std::vector<std::string> firstLine{"אחד", "alpha", "beta", "שני"};
   const std::vector<std::string> secondLine{"واحد", "gamma", "delta", "اثنان"};
   loadLine(activity, firstLine, true);

@@ -63,6 +63,7 @@ class SyncConnection {
  public:
   ~SyncConnection();
   bool connect(const SyncCallbacks& callbacks, const Epub& book);
+  bool connect(const std::function<bool()>& cancelled, const std::function<void()>& joining);
   bool wasTried() const { return tried; }
 
  private:

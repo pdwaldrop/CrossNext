@@ -273,9 +273,9 @@ summarises what it contains. Back from a category returns to this list; Back
 from the list returns home. The reference below describes the individual
 settings.
 
-In **Reading**, select a monolingual dictionary for Define and a bilingual
+In **Reading**, select a monolingual dictionary for Look up and a bilingual
 dictionary for Translate. While reading, select a word or phrase, choose
-Translate, Define or Save quote, then optionally save a successful dictionary
+Translate, Look up or Save quote, then optionally save a successful dictionary
 result to Words. Learn words and Learn languages keep the two kinds of
 collection separate. Saving retains the original sentence and book location;
 reviewing the word again preserves its learning history. See the
@@ -362,6 +362,8 @@ reviewing the word again preserves its learning history. See the
   - "OFF" - Paragraphs will not have vertical space added, but will have first-line indentation
 
 - **Define: monolingual dictionary** and **Translate: bilingual dictionary**: Select separate StarDict dictionaries for the two reading actions, or "None" to disable either action. These controls remain visible when no dictionary is installed and show installation instructions when opened. Copy a StarDict dictionary under `/dictionaries/`, then reopen Settings to scan it. See [docs/dictionary.md](docs/dictionary.md) for setup and usage.
+
+- **AI Explain**: Save a Gemini API key to add an Explain button to lookup results. See [docs/dictionary.md](docs/dictionary.md#wikipedia-and-explain).
 
 - **Text Anti-Aliasing**: Whether to show smooth grey edges (anti-aliasing) on text in reading mode. Note this slows down page turns slightly.
 
@@ -790,7 +792,7 @@ Bookmarks are stored in the `.crosspoint/bookmarks` folder in the JSON format.
 
 ### 5.3 Clippings and Highlights
 
-Select **Create Clipping** from the Reader Menu, move to the first word, and press **Confirm**. Move to the last word and press **Select** again to choose **Translate**, **Define**, or **Save quote**. **Back** closes that popup without losing the selection. On touch devices, press and hold a word in the reader to select it. Drag either selection handle to adjust the range, then tap **Translate**, **Define**, or **Save quote** above it. Hold the ending handle at the bottom edge or over the final word for one second to extend onto the next preloaded page. Selection covers up to three pages in the same chapter, subject to the 240 selectable-word limit. The toolbar overlays the page without shifting the text. Releasing a handle keeps the selection open; tapping outside the text dismisses it. **Define** searches the monolingual dictionary; **Translate** searches the bilingual dictionary. Either result offers optional **Save word** and **Undo**. **Save quote** stores the selected range as a clipping. Bookmarks remain available from the reader menu. Saved ranges with source offsets remain highlighted after changes to font, spacing, orientation, or pagination. Ranges without source offsets can only be highlighted when their saved layout still matches. Press and hold highlighted text to remove that clipping; its deletion is sent on the next manual sync when **Sync Clippings** is enabled.
+Select **Create Clipping** from the Reader Menu, move to the first word, and press **Confirm**. Move to the last word and press **Select** again to choose **Translate** or **Look up**. Two or more words also offer **Save quote**. **Back** closes that popup without losing the selection. On touch devices, press and hold a word in the reader to select it. Drag either selection handle to adjust the range, then tap an action above it. Hold the ending handle at the bottom edge or over the final word for one second to extend onto the next preloaded page. Selection covers up to three pages in the same chapter, subject to the 240 selectable-word limit. The toolbar overlays the page without shifting the text. Releasing a handle keeps the selection open; tapping outside the text dismisses it. **Look up** searches the monolingual dictionary; **Translate** searches the bilingual dictionary. Either result offers optional **Save word** and **Undo**. **Save quote** stores the selected range as a clipping. Bookmarks remain available from the reader menu. Saved ranges with source offsets remain highlighted after changes to font, spacing, orientation, or pagination. Ranges without source offsets can only be highlighted when their saved layout still matches. Press and hold highlighted text to remove that clipping; its deletion is sent on the next manual sync when **Sync Clippings** is enabled.
 
 Select **View Clippings** to browse saved excerpts for the current book. Press **Confirm** to choose **Open** or **Go to Passage**, or hold **Confirm** for about 0.7 seconds to delete it. **Go to Passage** uses the saved text offset and is available for new, source-anchored clippings. Older clippings can still be read or deleted. Touch devices can open a clipping with a tap or delete it with a long press.
 

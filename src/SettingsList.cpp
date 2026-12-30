@@ -3,6 +3,8 @@
 #include <array>
 #include <utility>
 
+#include "apps_local/lookup/LookupSettings.h"
+
 void forEachBaseSetting(SettingVisitor visit, void* context) {
   const auto emit = [visit, context](SettingInfo info) {
     if (!BoardConfig::isX4Pro() && info.nameId == StrId::STR_DBL_CLICK_PWR_LIGHT) return;
@@ -340,6 +342,16 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
   emit(SettingInfo::Value(StrId::STR_WARMTH, &CrossPointSettings::frontlightWarmth, {0, 100, 5}, "frontlightWarmth"));
 #endif
   emit(SettingInfo::Toggle(StrId::STR_FRONTLIGHT, &CrossPointSettings::frontlightOn, "frontlightOn"));
+
+  emit(SettingInfo::DynamicString(
+           StrId::STR_AI_KEY, [] { return onlinelookup::Settings::get().key; },
+           [](const std::string& v) { onlinelookup::Settings::get().update(v, onlinelookup::Settings::get().model); },
+           "aiKey", StrId::STR_AI_EXPLAIN)
+           .withObfuscated());
+  emit(SettingInfo::DynamicString(
+      StrId::STR_AI_MODEL, [] { return onlinelookup::Settings::get().model; },
+      [](const std::string& v) { onlinelookup::Settings::get().update(onlinelookup::Settings::get().key, v); },
+      "aiModel", StrId::STR_AI_EXPLAIN));
 
   // --- KOReader Sync (web-only, uses KOReaderCredentialStore) ---
   emit(SettingInfo::DynamicString(

@@ -261,8 +261,11 @@ SyncConnection::~SyncConnection() {
 }
 
 bool SyncConnection::connect(const SyncCallbacks& callbacks, const Epub& book) {
+  return connect(callbacks.cancelled, [&] { callbacks.showProgress(callbacks.context, book); });
+}
+
+bool SyncConnection::connect(const std::function<bool()>& cancelled, const std::function<void()>& joining) {
   tried = true;
-  const auto& cancelled = callbacks.cancelled;
   if (cancelled()) return false;
   const auto initialMode = WiFi.getMode();
   const bool connected = hasWifiAddress();
@@ -278,7 +281,7 @@ bool SyncConnection::connect(const SyncCallbacks& callbacks, const Epub& book) {
       return false;
     }
   }
-  callbacks.showProgress(callbacks.context, book);
+  if (joining) joining();
   if (cancelled()) return false;
   if (hasWifiAddress()) return true;
 

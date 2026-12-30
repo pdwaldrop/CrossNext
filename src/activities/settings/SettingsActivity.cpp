@@ -40,6 +40,7 @@
 #include "apps_local/bookorbit/BookOrbitSettingsActivity.h"
 #include "apps_local/bookprep/BookPreparationActivity.h"
 #include "apps_local/home/HomeMenuSettingsActivity.h"
+#include "apps_local/lookup/AiSettingsActivity.h"
 #include "apps_local/reading/ReadingStatsSyncActivity.h"
 #include "apps_local/tools/FontManagementActivity.h"
 #include "apps_local/tools/PresentationSettingsActivity.h"
@@ -83,7 +84,9 @@ int settingsGroup(const SettingInfo& s, int category) {
     if (s.action == SettingAction::TextSettings || s.action == SettingAction::DownloadFonts ||
         s.action == SettingAction::ReadingFormats)
       return 0;
-    if (s.nameId == StrId::STR_WORD_DEFINITION_DICT || s.nameId == StrId::STR_WORD_TRANSLATION_DICT) return 2;
+    if (s.nameId == StrId::STR_WORD_DEFINITION_DICT || s.nameId == StrId::STR_WORD_TRANSLATION_DICT ||
+        s.action == SettingAction::AiExplain)
+      return 2;
     if (s.action == SettingAction::CustomiseStatusBar) return 3;
     return 1;
   }
@@ -163,6 +166,8 @@ StrId settingHelp(const SettingInfo& setting) {
       return StrId::STR_SETTINGS_PLUGINS_HELP;
     case SettingAction::About:
       return StrId::STR_SETTINGS_ABOUT_HELP;
+    case SettingAction::AiExplain:
+      return StrId::STR_AI_EXPLAIN_HELP;
     default:
       return StrId::STR_NONE_OPT;
   }
@@ -275,6 +280,7 @@ void SettingsActivity::rebuildSettingsLists() {
     readerSettings.push_back(buildDictionarySetting(dictionaries));
     readerSettings.push_back(buildDictionarySetting(dictionaries, true));
   }
+  readerSettings.push_back(SettingInfo::Action(StrId::STR_AI_EXPLAIN, SettingAction::AiExplain));
 
   // Append device-only ACTION items
   if (!BoardConfig::hasTouch()) {
@@ -753,6 +759,12 @@ void SettingsActivity::toggleCurrentSetting() {
     switch (setting.action) {
       case SettingAction::Manga:
         openManga();
+        return;
+      case SettingAction::AiExplain:
+        if (auto next = makeUniqueNoThrow<AiSettingsActivity>(renderer, mappedInput))
+          startActivityForResult(std::move(next), [this](const ActivityResult&) { requestUpdate(); });
+        else
+          LOG_ERR("SETTINGS", "OOM: AI settings");
         return;
       case SettingAction::QuickSettings: {
         auto next = makeUniqueNoThrow<QuickSettingsConfigActivity>(renderer, mappedInput);

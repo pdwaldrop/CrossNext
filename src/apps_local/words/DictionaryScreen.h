@@ -10,7 +10,7 @@
 
 namespace dictionaryui {
 namespace fui = freeink::ui;
-enum Action : fui::ActionId { Back = 1, Save, Previous, Next, Close };
+enum Action : fui::ActionId { Back = 1, Save, Previous, Next, Close, Wikipedia, Explain };
 struct Layout {
   fui::Rect header, body, footer, panel;
 };
@@ -45,6 +45,8 @@ inline Layout overlayLayout(const fui::DeviceContext& device, const fui::Rect se
 struct Model {
   const char* word = "";
   const char* saveLabel = nullptr;
+  const char* wikipediaLabel = nullptr;
+  const char* explainLabel = nullptr;
   int page = 1, pages = 1;
   bool lookup = false;
   bool rounded = false;
@@ -94,7 +96,21 @@ void buildOverlay(Screen& screen, const Layout& area, const Model& model, Work& 
   target.text(
       fui::makeRect(area.body.x, area.header.y, std::max(0, titleRight - area.body.x - titleGap), area.header.height),
       work.title, heading);
-  pageui::build(screen, area.footer, model.page, model.pages, Previous, 0, Next, 0, pixelui::kSmall, 34);
+  constexpr int pagerWidth = 160, buttonHeight = 34;
+  const int buttonWidth = std::min(140, (area.footer.width - pagerWidth) / 2 - 8);
+  const int buttonY = area.footer.y + (area.footer.height - buttonHeight) / 2;
+  const auto online = [&](const int x, const char* label, const Action action) {
+    if (!label) return;
+    const auto button = fui::makeRect(x, buttonY, buttonWidth, buttonHeight);
+    lightui::outline(target, button, black, pixelui::kBorder);
+    pixelui::text(target, button, label, pixelui::kSmall, fui::Color::Black, fui::TextAlign::Center);
+    screen.frame().hit(button, action, 0, fui::InputTouch);
+  };
+  online(area.footer.x, model.wikipediaLabel, Wikipedia);
+  online(area.footer.right() - buttonWidth, model.explainLabel, Explain);
+  const auto pager = fui::makeRect(area.footer.x + (area.footer.width - pagerWidth) / 2, area.footer.y, pagerWidth,
+                                   area.footer.height);
+  pageui::build(screen, pager, model.page, model.pages, Previous, 0, Next, 0, pixelui::kSmall, buttonHeight);
 }
 template <typename Screen>
 void build(Screen& screen, const Model& model, Work& work) {

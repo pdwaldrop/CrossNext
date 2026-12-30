@@ -1,0 +1,37 @@
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace onlinelookup {
+
+enum class Status : uint8_t { Ok, NotFound, Failed, KeyRejected, ModelMissing, Busy, LowMemory, Cancelled };
+
+struct Answer {
+  std::string title;
+  std::string text;
+};
+
+struct Passage {
+  const std::string& selection;
+  const char* sentence;
+  const char* book;
+};
+
+using Headers = std::vector<std::pair<const char*, std::string>>;
+// Appends the response body to the last argument and returns the HTTP status, or a negative Status.
+using Transport =
+    std::function<int(const char* method, const std::string& url, const Headers&, const std::string&, std::string&)>;
+
+constexpr int transportError(Status status) { return -static_cast<int>(status); }
+
+Status wikipedia(const Transport& send, const std::string& query, const char* languageTag, Answer& answer);
+Status explain(const Transport& send, const Passage& passage, const char* language, const std::string& key,
+               const std::string& model, Answer& answer);
+
+Transport httpTransport(const std::function<bool()>& cancelled);
+
+}  // namespace onlinelookup

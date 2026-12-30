@@ -353,7 +353,8 @@ bool ClipSelectionActivity::buildSelectedText(const int first, const int last, s
 }
 
 int ClipSelectionActivity::selectionActionCount() const {
-  if (rangeStart < 0) return 2;
+  constexpr int word = 2, phrase = 3;
+  if (rangeStart < 0) return word;
   const int first = std::min(rangeStart, selected), last = std::max(rangeStart, selected);
   uint32_t start = UINT32_MAX, end = 0;
   bool sourceKnown = true;
@@ -368,7 +369,7 @@ int ClipSelectionActivity::selectionActionCount() const {
   }
   if (sourceKnown) {
     for (int n = first; n <= last; ++n)
-      if (words[n].paragraphStart && words[n].startOffset != start) return 1;
+      if (words[n].paragraphStart && words[n].startOffset != start) return phrase;
     // Bidi may reverse fragments. Grow source coverage without allocating a sort buffer.
     uint32_t through = start;
     for (int step = first; step <= last; ++step) {
@@ -378,7 +379,7 @@ int ClipSelectionActivity::selectionActionCount() const {
       if (next == through) break;
       through = next;
     }
-    return through == end ? 2 : 1;
+    return through == end ? word : phrase;
   }
   for (int n = first + 1; n <= last; ++n) {
     const auto& previous = words[n - 1];
@@ -386,14 +387,15 @@ int ClipSelectionActivity::selectionActionCount() const {
     const bool separated = current.row != previous.row ? !previous.discretionaryHyphen && !current.discretionaryHyphen
                                                        : current.x > previous.x + previous.width + 2 ||
                                                              previous.x > current.x + current.width + 2;
-    if (current.paragraphStart || separated) return 1;
+    if (current.paragraphStart || separated) return phrase;
   }
-  return 2;
+  return word;
 }
 
 ClippingResult::Action ClipSelectionActivity::selectionAction(const int index) const {
-  if (selectionActionCount() == 1) return ClippingResult::Action::Clip;
-  return index == 0 ? ClippingResult::Action::Translate : ClippingResult::Action::Lookup;
+  return index == 0   ? ClippingResult::Action::Translate
+         : index == 1 ? ClippingResult::Action::Lookup
+                      : ClippingResult::Action::Clip;
 }
 
 void ClipSelectionActivity::confirmSelection(const ClippingResult::Action action) {
@@ -405,7 +407,7 @@ void ClipSelectionActivity::confirmSelection(const ClippingResult::Action action
 
   const int first = std::min(rangeStart, selected);
   const int last = std::max(rangeStart, selected);
-  if ((selectionActionCount() == 1) != (action == ClippingResult::Action::Clip)) return;
+  if (action == ClippingResult::Action::Clip && selectionActionCount() == 2) return;
   int before = first, after = last;
   if ((action == ClippingResult::Action::Lookup || action == ClippingResult::Action::Translate)) {
     while (before > 0 && !words[before].paragraphStart && !vocabulary::sentenceEnd(words[before - 1].text)) --before;
@@ -655,8 +657,7 @@ bool ClipSelectionActivity::handleButtons(const uint8_t buttons) {
       return true;
     }
     static constexpr StrId choices[] = {StrId::STR_WORD_TRANSLATE, StrId::STR_WORD_DEFINE, StrId::STR_WORD_QUOTE};
-    const int count = selectionActionCount();
-    actionPopup.show(StrId::STR_SELECT, count == 2 ? choices : choices + 2, count, 0, [this](int index) {
+    actionPopup.show(StrId::STR_SELECT, choices, selectionActionCount(), 0, [this](int index) {
       if (index >= 0 && index < selectionActionCount()) confirmSelection(selectionAction(index));
     });
     requestUpdate();
@@ -709,9 +710,9 @@ Rect ClipSelectionActivity::actionRect() const {
   safe.height = bottomEdge - safe.y;
   const int font = uiScaleSpec().smallFontId;
   const int count = selectionActionCount();
-  const int labelWidth = count == 2 ? std::max(renderer.getTextWidth(font, tr(STR_WORD_TRANSLATE)),
-                                               renderer.getTextWidth(font, tr(STR_WORD_DEFINE)))
-                                    : renderer.getTextWidth(font, tr(STR_WORD_QUOTE));
+  int labelWidth =
+      std::max(renderer.getTextWidth(font, tr(STR_WORD_TRANSLATE)), renderer.getTextWidth(font, tr(STR_WORD_DEFINE)));
+  if (count == 3) labelWidth = std::max(labelWidth, renderer.getTextWidth(font, tr(STR_WORD_QUOTE)));
   const int padding = metrics.menuSpacing;
   const int width = std::min(safe.width, count * (labelWidth + padding * 2) + padding * (count + 1));
   const int lines = labelWidth > (width - padding * (count + 1)) / count ? 2 : 1;
@@ -966,7 +967,7 @@ void ClipSelectionActivity::drawSelection() const {
       GUI.drawSelectionHandle(renderer, handleRect(first, true), !words[first].isRtl);
     if (words[last].pageOffset == currentPageOffset)
       GUI.drawSelectionHandle(renderer, handleRect(last, false), words[last].isRtl);
-    if (!touchDragSelecting) GUI.drawSelectionActions(renderer, actionRect(), selectionActionCount() == 2);
+    if (!touchDragSelecting) GUI.drawSelectionActions(renderer, actionRect(), selectionActionCount());
   } else {
     const auto cursor = lookupRect(words[selected]);
     renderer.drawRect(cursor.x + offsetX, cursor.y + offset, cursor.width, cursor.height, true);

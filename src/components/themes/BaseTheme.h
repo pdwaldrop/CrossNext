@@ -289,7 +289,7 @@ class BaseTheme {
                               const std::function<UIIcon(int index)>& rowIcon, int rowSpacing = -1,
                               int rowHeight = -1) const;
   static void drawSelectionHandle(const GfxRenderer& renderer, Rect rect, bool left);
-  static void drawSelectionActions(const GfxRenderer& renderer, Rect rect, bool singleWord);
+  static void drawSelectionActions(const GfxRenderer& renderer, Rect rect, int count);
   virtual Rect drawPopup(const GfxRenderer& renderer, const char* message) const;
   Rect drawPopup(const GfxRenderer& renderer, const char* message, bool (*captureBackdrop)(const void*, Rect),
                  const void* context) const;

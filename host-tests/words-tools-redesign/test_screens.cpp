@@ -399,6 +399,24 @@ int main(int argc, char** argv) {
           }
         save(c, "dictionary-chrome");
       }
+      for (int online = 0; online < 4; ++online) {
+        Canvas c(w, h);
+        dictionaryui::Model model;
+        dictionaryui::Work work;
+        model.word = "Red tape";
+        model.saveLabel = online ? nullptr : tr(STR_WORD_SAVE);
+        if (online & 1) model.wikipediaLabel = tr(STR_WIKIPEDIA);
+        if (online & 2) model.explainLabel = tr(STR_EXPLAIN);
+        model.page = 2;
+        model.pages = 3;
+        model.rounded = true;
+        const auto area = dictionaryui::overlayLayout(c.device, fui::makeRect(120, 150, 80, 24));
+        dictionaryui::buildOverlay(c.screen, area, model, work);
+        CHECK(c.has(dictionaryui::Close) && c.has(dictionaryui::Previous) && c.has(dictionaryui::Next));
+        CHECK(c.has(dictionaryui::Wikipedia) == bool(online & 1));
+        CHECK(c.has(dictionaryui::Explain) == bool(online & 2));
+        save(c, "dictionary-overlay", online);
+      }
       for (auto kind : {toolsui::Kind::Clock, toolsui::Kind::Calendar, toolsui::Kind::Counter}) {
         for (int variant = 0; variant < 3; ++variant) {
           Canvas c(w, h);

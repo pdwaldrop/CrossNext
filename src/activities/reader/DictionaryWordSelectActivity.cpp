@@ -57,16 +57,25 @@ void DictionaryWordSelectActivity::performLookup() {
   std::string definition;
   std::string headword;
   Dictionary::LookupResult result = Dictionary::LookupResult::NotFound;
-  const bool found = ok && dict.lookup(lookupText.c_str(), definition, headword, &result, showIndexing, this);
+  const bool found = ok && lookupText.size() < DictionaryDefinitionActivity::MAX_QUERY_BYTES &&
+                     dict.lookup(lookupText.c_str(), definition, headword, &result, showIndexing, this);
 
-  if (found) {
+  const bool missing =
+      !found && (ok ? result == Dictionary::LookupResult::NotFound : indexResult == Dictionary::IndexResult::Ok);
+  if (missing) {
+    headword = lookupText;
+    definition = ok          ? tr(STR_DICT_NOT_FOUND)
+                 : translate ? tr(STR_WORD_TRANSLATION_SETUP)
+                             : tr(STR_WORD_DEFINITION_SETUP);
+  }
+  if (found || missing) {
     vocabulary::CaptureNotice notice;
-    if (captureRequested && !source) {
+    if (found && captureRequested && !source) {
       notice.attempted = true;
       notice.status = vocabulary::Capture::Failed;
     }
     auto activity = makeUniqueNoThrow<DictionaryDefinitionActivity>(
-        renderer, mappedInput, std::move(headword), std::move(definition), dict.definitionsAreHtml(), notice);
+        renderer, mappedInput, std::move(headword), std::move(definition), found && dict.definitionsAreHtml(), notice);
     if (!activity) {
       LOG_ERR("DICT", "OOM: definition activity");
       RenderLock lock;
@@ -81,7 +90,8 @@ void DictionaryWordSelectActivity::performLookup() {
       popup = Popup::None;
       activity->showOverPage(std::move(page), fontId, marginLeft, marginTop, selection);
     }
-    activity->enableLookup(dict, lookupText);
+    if (ok) activity->enableLookup(dict, lookupText);
+    activity->offerOnline(lookupText, found);
     if (source) {
       source->purpose = translate ? vocabulary::Purpose::Language : vocabulary::Purpose::Vocabulary;
       if (!vocabulary::copy(source->surface, sizeof(source->surface), lookupText.c_str())) source->surface[0] = 0;
@@ -90,44 +100,26 @@ void DictionaryWordSelectActivity::performLookup() {
     startActivityForResult(std::move(activity), [this](const ActivityResult&) { finish(); });
     return;
   }
-  // Name the failure: a genuine miss is "Not found"; a word that WAS found but
-  // couldn't be read is a real error — and we distinguish decompression from a
-  // low-memory allocation from a generic read error.
+  // A word that WAS found but couldn't be read is a real error — and we
+  // distinguish decompression from a low-memory allocation from a generic
+  // read error.
   RenderLock lock;
+  popup = Popup::Error;
   if (!ok) {
-    popup = Popup::Error;
     // An index build allocates a scan buffer, so it fails the same way lookups
     // do on a fragmented heap — name that rather than a generic error.
-    switch (indexResult) {
-      case Dictionary::IndexResult::LowMemory:
-        popupMsg = StrId::STR_DICT_LOW_MEMORY;
-        break;
-      case Dictionary::IndexResult::ReadError:
-        popupMsg = StrId::STR_DICT_READ_FAILED;
-        break;
-      case Dictionary::IndexResult::Ok:
-      default:
-        popupMsg = translate ? StrId::STR_WORD_TRANSLATION_SETUP : StrId::STR_WORD_DEFINITION_SETUP;
-        break;
-    }
+    popupMsg =
+        indexResult == Dictionary::IndexResult::LowMemory ? StrId::STR_DICT_LOW_MEMORY : StrId::STR_DICT_READ_FAILED;
   } else {
     switch (result) {
       case Dictionary::LookupResult::Decompress:
-        popup = Popup::Error;
         popupMsg = StrId::STR_DICT_DECOMPRESS_ERROR;
         break;
       case Dictionary::LookupResult::LowMemory:
-        popup = Popup::Error;
         popupMsg = StrId::STR_DICT_LOW_MEMORY;
         break;
-      case Dictionary::LookupResult::ReadError:
-        popup = Popup::Error;
-        popupMsg = StrId::STR_DICT_READ_FAILED;
-        break;
-      case Dictionary::LookupResult::NotFound:
       default:
-        popup = Popup::NotFound;
-        popupMsg = StrId::STR_DICT_NOT_FOUND;
+        popupMsg = StrId::STR_DICT_READ_FAILED;
         break;
     }
   }
@@ -141,7 +133,7 @@ void DictionaryWordSelectActivity::loop() {
     performLookup();
     return;
   }
-  if (popup == Popup::NotFound || popup == Popup::Error) {
+  if (popup == Popup::Error) {
     if (millis() - popupTime >= POPUP_DURATION_MS) {
       ActivityResult res;
       res.isCancelled = true;

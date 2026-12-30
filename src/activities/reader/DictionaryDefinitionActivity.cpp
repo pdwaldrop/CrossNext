@@ -5,6 +5,7 @@
 #include <FontCacheManager.h>
 #include <GfxRenderer.h>
 #include <I18n.h>
+#include <I18nPackKeys.h>
 #include <Logging.h>
 #include <SdCardFontSystem.h>
 #include <Utf8.h>
@@ -16,10 +17,13 @@
 
 #include "CrossPointSettings.h"
 #include "HapticFeedback.h"
+#include "apps_local/lookup/LookupSettings.h"
+#include "apps_local/lookup/OnlineLookup.h"
 #include "apps_local/ui/PixelMenuTheme.h"
 #include "apps_local/words/DictionaryHtml.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "network/WifiPowerSaveGuard.h"
 #include "util/DictHtmlPages.h"
 #include "util/DictionaryLookupWord.h"
 #include "util/HtmlToPlainText.h"
@@ -127,8 +131,8 @@ void DictionaryDefinitionActivity::onEnter() {
   resetUi();
   app.setScreen(&DictionaryDefinitionActivity::noticeScreen, this);
   setEdgeBackEnabled(true);
-  for (auto action :
-       {dictionaryui::Back, dictionaryui::Save, dictionaryui::Previous, dictionaryui::Next, dictionaryui::Close}) {
+  for (auto action : {dictionaryui::Back, dictionaryui::Save, dictionaryui::Previous, dictionaryui::Next,
+                      dictionaryui::Close, dictionaryui::Wikipedia, dictionaryui::Explain}) {
     app.on(
         action,
         [](const freeink::ui::ActionEvent& event, void* p) {
@@ -152,6 +156,12 @@ void DictionaryDefinitionActivity::onEnter() {
               break;
             case dictionaryui::Next:
               self.turnPage(1);
+              break;
+            case dictionaryui::Wikipedia:
+              self.navigation = Navigation::Wikipedia;
+              break;
+            case dictionaryui::Explain:
+              self.navigation = Navigation::Explain;
               break;
           }
         },
@@ -352,13 +362,40 @@ void DictionaryDefinitionActivity::loop() {
     finish();
     return;
   }
+  if (navigation == Navigation::Wikipedia || navigation == Navigation::Explain) {
+    lookUpOnline(navigation == Navigation::Explain);
+    return;
+  }
   if (navigation != Navigation::None) {
     navigateDefinition();
     return;
   }
+  if (actionPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
   RenderLock lock;
   const auto routed = routeTouch(mappedInput);
-  if (historyDepth == 0 && (source || captureNotice.attempted)) {
+  if (!mappedInput.hasTouch() && (canUseWikipedia() || canExplain()) &&
+      mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+    std::vector<std::string> labels;
+    std::array<dictionaryui::Action, 3> actions{};
+    const auto offer = [&](const char* label, const dictionaryui::Action action) {
+      actions[labels.size()] = action;
+      labels.emplace_back(label);
+    };
+    if (const char* save = saveLabel()) offer(save, dictionaryui::Save);
+    if (canUseWikipedia()) offer(tr(STR_WIKIPEDIA), dictionaryui::Wikipedia);
+    if (canExplain()) offer(tr(STR_EXPLAIN), dictionaryui::Explain);
+    actionPopup.show(StrId::STR_SELECT, std::move(labels), 0, [this, actions](const int index) {
+      if (actions[index] == dictionaryui::Wikipedia)
+        navigation = Navigation::Wikipedia;
+      else if (actions[index] == dictionaryui::Explain)
+        navigation = Navigation::Explain;
+      else
+        (captureNotice.token.valid ? undoPending : savePending) = true;
+    });
+    requestUpdate();
+    return;
+  }
+  if (view == View::Definition && (source || captureNotice.attempted)) {
     if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
       if (captureNotice.token.valid)
         undoPending = true;
@@ -401,7 +438,7 @@ void DictionaryDefinitionActivity::loop() {
     requestUpdate();
   }
   int heldX = 0, heldY = 0;
-  if (lookupDictionary && routingReady() && mappedInput.wasScreenLongPress(heldX, heldY)) {
+  if (lookupDictionary && view != View::Missing && routingReady() && mappedInput.wasScreenLongPress(heldX, heldY)) {
     pendingWord = wordAt(heldX, heldY);
     if (!pendingWord.empty()) {
       navigation = Navigation::Lookup;
@@ -480,20 +517,17 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
     renderer.setClipRect(clip[0], clip[1], clip[2], clip[3]);
   } else {
     drawBody(fontId, body.x, body.y);
-    const auto labels = mappedInput.mapLabels(tr(STR_BACK),
-                                              historyDepth                ? ""
-                                              : captureNotice.token.valid ? tr(STR_WORDS_UNDO)
-                                              : source                    ? tr(STR_WORD_SAVE)
-                                                                          : "",
+    const auto labels = mappedInput.mapLabels(tr(STR_BACK), saveLabel() ? saveLabel() : "",
                                               (currentPage > 0 ? "<" : ""), (currentPage + 1 < totalPages ? ">" : ""));
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     renderUi();
   }
+  if (actionPopup.processRender(renderer, mappedInput)) return;
   if (lookupMessageVisible) {
     GUI.drawPopup(renderer, I18N.get(lookupMessage));
     return;
   }
-  if (historyDepth == 0 && noticeBrief && captureNotice.attempted) {
+  if (view == View::Definition && noticeBrief && captureNotice.attempted) {
     const bool failed =
         captureNotice.status == vocabulary::Capture::Failed || captureNotice.status == vocabulary::Capture::Rejected;
     GUI.drawPopup(renderer, undone ? tr(STR_WORDS_UNDONE) : failed ? tr(STR_WORDS_NOT_SAVED) : tr(STR_WORDS_SAVED));
@@ -518,10 +552,11 @@ void DictionaryDefinitionActivity::noticeScreen(UiScreen& screen, void* p) {
   model.page = self.currentPage + 1;
   model.pages = self.totalPages;
   model.lookup = self.lookupDictionary != nullptr;
-  model.saveLabel = self.historyDepth                ? nullptr
-                    : self.captureNotice.token.valid ? tr(STR_WORDS_UNDO)
-                    : self.source                    ? tr(STR_WORD_SAVE)
-                                                     : nullptr;
+  model.saveLabel = self.saveLabel();
+  if (self.mappedInput.hasTouch()) {
+    model.wikipediaLabel = self.canUseWikipedia() ? tr(STR_WIKIPEDIA) : nullptr;
+    model.explainLabel = self.canExplain() ? tr(STR_EXPLAIN) : nullptr;
+  }
   if (self.readingPage) {
     model.rounded = ::chrome::lightHeader;
     dictionaryui::buildOverlay(screen, self.screenLayout(), model, self.chrome);
@@ -531,9 +566,92 @@ void DictionaryDefinitionActivity::noticeScreen(UiScreen& screen, void* p) {
 }
 
 void DictionaryDefinitionActivity::enableLookup(Dictionary& dictionary, const std::string& query) {
-  if (query.empty() || query.size() >= sizeof(currentQuery)) return;
   lookupDictionary = &dictionary;
+  if (query.size() >= sizeof(currentQuery)) return;
   memcpy(currentQuery, query.c_str(), query.size() + 1);
+}
+
+void DictionaryDefinitionActivity::offerOnline(std::string text, const bool defined) {
+  selection = std::move(text);
+  hasDefinition = defined;
+  if (!defined) view = View::Missing;
+}
+
+bool DictionaryDefinitionActivity::canUseWikipedia() const {
+  constexpr size_t MAX_TITLE_BYTES = 100;
+  return view != View::Recursed && !selection.empty() && selection.size() <= MAX_TITLE_BYTES;
+}
+
+bool DictionaryDefinitionActivity::canExplain() const {
+  return view != View::Recursed && !selection.empty() && !onlinelookup::Settings::get().key.empty();
+}
+
+const char* DictionaryDefinitionActivity::saveLabel() const {
+  if (view != View::Definition) return nullptr;
+  return captureNotice.token.valid ? tr(STR_WORDS_UNDO) : source ? tr(STR_WORD_SAVE) : nullptr;
+}
+
+void DictionaryDefinitionActivity::lookUpOnline(const bool explain) {
+  navigation = Navigation::None;
+  {
+    RenderLock lock;
+    showLookupMessage(StrId::STR_DICT_LOOKING_UP);
+  }
+  requestUpdateAndWait();
+
+  bool stop = false;
+  auto polled = millis();
+  const auto cancelled = [&] {
+    if (stop || millis() - polled < 50) return stop;
+    polled = millis();
+    mappedInput.update(true);
+    int x, y;
+    stop = mappedInput.wasReleased(MappedInputManager::Button::Back) || mappedInput.wasScreenTapped(x, y) ||
+           mappedInput.wasHomeGesture();
+    return stop;
+  };
+  using onlinelookup::Status;
+  onlinelookup::Answer answer;
+  StrId message = StrId::STR_WIFI_CONN_FAILED;
+  bool ok = false;
+  if (wifi.connect(cancelled, {})) {
+    WifiPowerSaveGuard awake;
+    const auto send = onlinelookup::httpTransport(cancelled);
+    const auto& settings = onlinelookup::Settings::get();
+    const auto status =
+        explain ? onlinelookup::explain(send, {selection, source ? source->sentence : "", source ? source->book : ""},
+                                        I18N.getLanguageName(I18N.getLanguage()), settings.key, settings.model, answer)
+                : onlinelookup::wikipedia(send, selection, LANGUAGE_TAGS[static_cast<int>(I18N.getLanguage())], answer);
+    ok = status == Status::Ok;
+    message = status == Status::NotFound       ? StrId::STR_DICT_NOT_FOUND
+              : status == Status::KeyRejected  ? StrId::STR_AI_KEY_REJECTED
+              : status == Status::ModelMissing ? StrId::STR_AI_MODEL_MISSING
+              : status == Status::Busy         ? StrId::STR_LOOKUP_BUSY
+              : status == Status::LowMemory    ? StrId::STR_DICT_LOW_MEMORY
+                                               : StrId::STR_LOOKUP_FAILED;
+  }
+
+  RenderLock lock;
+  lookupMessageVisible = false;
+  requestUpdate();
+  if (stop) return;
+  if (!ok) {
+    showLookupMessage(message);
+    return;
+  }
+  if (view == View::Definition) {
+    auto& previous = history[historyDepth++];
+    memcpy(previous.query, currentQuery, sizeof(currentQuery));
+    previous.page = currentPage;
+  }
+  view = View::Online;
+  headword = std::move(answer.title);
+  definition = std::move(answer.text);
+  definition += explain ? "\n\nGemini" : "\n\nWikipedia";
+  htmlDefinition = false;
+  noticeBrief = false;
+  prepareDefinition();
+  resetUi();
 }
 
 void DictionaryDefinitionActivity::goBack() {
@@ -619,7 +737,8 @@ void DictionaryDefinitionActivity::navigateDefinition() {
   const bool back = navigation == Navigation::Back;
   navigation = Navigation::None;
   if (!lookupDictionary || (back && historyDepth == 0)) return;
-  if (!back && historyDepth == history.size()) {
+  const bool push = !back && (view == View::Definition || view == View::Recursed);
+  if (push && historyDepth == history.size()) {
     RenderLock lock;
     showLookupMessage(StrId::STR_DICT_HISTORY_FULL);
     return;
@@ -659,15 +778,18 @@ void DictionaryDefinitionActivity::navigateDefinition() {
     return;
   }
   const int restoredPage = back ? history[historyDepth - 1].page : 0;
-  if (!back) {
+  if (push) {
     auto& previous = history[historyDepth++];
     memcpy(previous.query, currentQuery, sizeof(currentQuery));
     previous.page = currentPage;
+  }
+  if (!back) {
     memcpy(currentQuery, pendingWord.c_str(), pendingWord.size() + 1);
   } else {
     --historyDepth;
     memcpy(currentQuery, history[historyDepth].query, sizeof(currentQuery));
   }
+  view = hasDefinition && historyDepth == 0 ? View::Definition : View::Recursed;
   definition = std::move(nextText);
   headword = std::move(nextHeadword);
   htmlDefinition = lookupDictionary->definitionsAreHtml();

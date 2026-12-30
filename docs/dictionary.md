@@ -1,6 +1,6 @@
 # Dictionary
 
-Look up individual words while reading an EPUB using an offline StarDict dictionary stored on the SD card. Selecting two or more words offers Save quote instead.
+Look up words and phrases while reading an EPUB using an offline StarDict dictionary stored on the SD card. The result panel can also show a Wikipedia summary or an AI explanation over Wi-Fi.
 
 ## Supported Format
 
@@ -34,7 +34,7 @@ assigned name. See [SD resources](sd-resources.md) for the available defaults.
 
 A dictionary result does not automatically add a card. Choose **Save** to
 keep its meaning, original sentence and book location in Words; **Undo** removes
-that capture. Define uses Learn words, while Translate uses Learn languages.
+that capture. Look up uses Learn words, while Translate uses Learn languages.
 Failed lookups cannot create empty cards. An SD write failure is reported.
 
 ## Looking Up Words
@@ -52,12 +52,12 @@ Two ways to start a lookup while reading:
 2. Press **Confirm** (**Select**) to anchor the start of the selection.
 3. **Single word:** Press **Confirm** again to open the selection actions.
 4. **Phrase / multiple words:** Use **Left/Right** or **Up/Down** to extend the selection, then press **Confirm** to open the actions.
-5. A single word offers **Define** and **Translate**. Two or more selected words offer only **Save quote**.
+5. A single word offers **Translate** and **Look up**. Two or more selected words also offer **Save quote**.
 6. **Back** first clears an anchored selection; press it again to return to reading.
 
 **On touchscreen devices:**
 
-- Hold a word to show **Define** and **Translate**. Extend the selection to two or more words to show only **Save quote**. The touch toolbar and physical-button popup use the same rule.
+- Hold a word to show **Translate** and **Look up**. Extend the selection to two or more words to also show **Save quote**. The touch toolbar and physical-button popup use the same rule.
 
 The Resources bundle includes ready-to-use lookup indexes. Keep the `.qidx` and `.sidx` files with their dictionary. If an index is missing or out of date, the reader shows *Indexing dictionary…* while it rebuilds it. A direct match only needs the primary index. The reader prepares a missing synonym index when a lookup needs it.
 
@@ -66,11 +66,20 @@ The Resources bundle includes ready-to-use lookup indexes. Keep the `.qidx` and 
 1. **Direct match** — the selected word is searched as-is (case-insensitive) in the dictionary index. Leading and trailing punctuation and whitespace are stripped automatically.
 2. **Synonyms** — on a miss, if the dictionary ships a `.syn` file, alternate spellings and irregular forms recorded there are resolved to their headword (e.g. `oxen` → `ox`, `colour` → `color`). If building the synonym index fails, direct matches are still available. The reader retries the build the next time a lookup needs it.
 3. **Stemming** — still no match: common English word forms are retried automatically: possessives and plurals (`dogs` → `dog`, `stories` → `story`) and verb endings (`walked` → `walk`, `running` → `run`, `making` → `make`).
-4. **Not found** — a short popup appears, then you return to the book page.
+4. **Not found** — the panel says so and still offers **Wikipedia** and **Explain**.
 
 ## The Definition Screen
 
 Definitions and translations opened from the reader appear over the book page. The panel shows the matched word and a page counter for longer results. Use **Save** beside **×** to keep the result in Words. Tap **×** or anywhere outside the panel to return to the same page.
+
+### Wikipedia and Explain
+
+Both buttons use a saved Wi-Fi network, connect only when pressed, and turn Wi-Fi off when the panel closes. **Back** or a tap cancels a request. On button-only devices, press **Confirm** in the panel to choose them.
+
+- **Wikipedia** shows the introduction of the matching article in the interface language. It appears for selections of up to 100 bytes and needs no account.
+- **Explain** asks Google Gemini what the selection means in its sentence, and translates it first if it is in another language. It appears after a key is saved in **Settings → Reading → AI Explain**. The selection, its sentence and the book title are sent to Google. Answers can be wrong.
+
+Create a key in Google AI Studio. To paste it, open **File Transfer** on the reader, then the **Settings** page in a browser, and fill in **AI Explain**. The key is stored obfuscated on the SD card. **Model** defaults to `gemini-flash-lite-latest`.
 
 HTML dictionaries that declare `sametypesequence=h` use the EPUB text-layout engine for semantic formatting such as headings, bold, italics, lists, and line breaks. Images and CSS styling are ignored. Definitions that are too large or cannot be laid out within the available memory fall back to plain text.
 
