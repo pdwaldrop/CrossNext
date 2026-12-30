@@ -1,5 +1,7 @@
 #pragma once
 
+#include <ArduinoJson.h>
+
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -15,6 +17,8 @@ struct UploadTarget {
 };
 
 using UploadPost = std::function<int(const std::string& body, std::string& response)>;
+using Fetch = std::function<int(const char* method, const std::string& path, const std::string& body,
+                                const JsonDocument& filter, JsonDocument& result)>;
 
 std::string beginUploadBody(const UploadTarget& target);
 

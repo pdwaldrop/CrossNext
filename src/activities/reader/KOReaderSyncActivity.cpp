@@ -274,9 +274,9 @@ void KOReaderSyncActivity::onWifiSelectionComplete(const bool success) {
   if (!batchMode()) performSync();
 }
 
-void KOReaderSyncActivity::sendBookOrbitHighlights() {
+void KOReaderSyncActivity::syncBookOrbitHighlights() {
   const auto& account = bookorbit::Store::get();
-  if (!account.syncHighlights) return;
+  if (!account.syncHighlights && !account.pullHighlights) return;
   if (CLIPPINGS.loadForBook(epubPath, "", "", "epub")) {
     const bool wasLoaded = epub != nullptr;
     const auto started = millis();
@@ -334,7 +334,7 @@ void KOReaderSyncActivity::performSync() {
     }
   }
 
-  if (bookOrbit) sendBookOrbitHighlights();
+  if (bookOrbit) syncBookOrbitHighlights();
 
   {
     RenderLock lock(*this);

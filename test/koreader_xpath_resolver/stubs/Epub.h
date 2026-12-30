@@ -25,6 +25,13 @@ class Epub {
     return {"chapter" + std::to_string(spineIndex) + ".xhtml"};
   }
 
+  bool getItemSize(const std::string& itemHref, size_t* size) const {
+    for (int i = 0; i < getSpineItemsCount(); i++) {
+      if (itemHref == getSpineItem(i).href) return *size = spineContents[i].size(), true;
+    }
+    return false;
+  }
+
   bool readItemContentsToStream(const std::string& itemHref, Print& out, const size_t chunkSize, bool = false) const {
     for (int spineIndex = 0; spineIndex < getSpineItemsCount(); spineIndex++) {
       if (itemHref != getSpineItem(spineIndex).href) {

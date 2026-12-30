@@ -70,6 +70,7 @@ class ClippingStore {
 
   std::string bookOrbitStatePath() const { return storeFilePath + ".bookorbit"; }
 
+  bool isStored() const;
   bool hasClippings() const { return clippingSize != 0; }
   size_t clippingCount() const { return clippingSize; }
   const Clipping* clippingAt(size_t index) const;

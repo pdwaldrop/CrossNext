@@ -9170,6 +9170,7 @@ STR_BOOKORBIT_PULL_HELP: "Brings in your finished books, daily reading time and 
 STR_BOOKORBIT_PULL_DONE: "Stats now include your BookOrbit reading. Sync again whenever you want to refresh it."
 STR_BOOKORBIT_PULL_OLD: "This BookOrbit server is too old to share reading stats. Update it and try again."
 STR_BOOKORBIT_SYNC_QUOTES: "Send quotes as highlights"
+STR_BOOKORBIT_PULL_QUOTES: "Show BookOrbit highlights here"
 STR_BOOKORBIT_HELP: "Set up BookOrbit and sync your reading position."
 STR_BOOKORBIT_READY: "BookOrbit is ready to use"
 STR_BOOKORBIT_RESET_RETRY: "Progress was saved on the reader. Sync again to confirm the reset with BookOrbit."

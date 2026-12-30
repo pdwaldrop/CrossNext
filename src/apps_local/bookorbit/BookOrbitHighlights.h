@@ -14,11 +14,16 @@ namespace bookorbit {
 class Store;
 using BookOpener = std::function<std::shared_ptr<Epub>()>;
 
-UploadResult uploadHighlights(const ClippingStore& clippings, const std::string& documentHash,
-                              const UploadTarget& target, const BookOpener& openBook, const UploadPost& post,
-                              const std::function<bool()>& cancelled);
+struct HighlightOptions {
+  bool send = false;
+  bool receive = false;
+};
 
-UploadResult syncHighlights(const Store& account, const ClippingStore& clippings, const std::string& documentHash,
+UploadResult exchangeHighlights(ClippingStore& clippings, const std::string& documentHash, const UploadTarget& target,
+                                const HighlightOptions& options, const BookOpener& openBook, const Fetch& fetch,
+                                const std::function<bool()>& cancelled);
+
+UploadResult syncHighlights(const Store& account, ClippingStore& clippings, const std::string& documentHash,
                             const BookOpener& openBook, const std::function<bool()>& cancelled);
 
 }  // namespace bookorbit

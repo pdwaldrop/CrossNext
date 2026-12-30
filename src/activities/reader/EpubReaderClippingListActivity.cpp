@@ -64,7 +64,9 @@ void EpubReaderClippingListActivity::refreshRowWindow(const int start) {
 
     fui::ListItem item;
     item.label = previews[slot].data();
-    if (clipping)
+    if (clipping && !clipping->pageCount)
+      std::snprintf(positions[slot].data(), positions[slot].size(), "%s", clipping->chapterTitle);
+    else if (clipping)
       std::snprintf(positions[slot].data(), positions[slot].size(), "%s · %u / %u", clipping->chapterTitle,
                     clipping->startPage + 1, clipping->pageCount);
     else

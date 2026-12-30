@@ -921,8 +921,10 @@ The opt-in statistics pull reads finished books and daily totals from BookOrbit'
 KOReader catalog into `/.crosspoint/reading-history/elsewhere.bin`. Reading Stats
 adds that file to the journal while scanning and never writes it to the journal.
 
-The opt-in highlight upload sends saved quotes to BookOrbit's KOReader annotation
-exchange with KOReader positions. A `.bookorbit` file beside each clipping store
-holds the account and the fingerprints of its accepted quotes. It moves and is
-deleted with that store. A missing or damaged file sends the quotes again, which
-BookOrbit deduplicates by time and position.
+The opt-in highlight sync uses BookOrbit's KOReader annotation exchange with
+KOReader positions. Sending and receiving have separate settings. A `.bookorbit`
+file beside each clipping store holds the account and, for each shared quote, its
+fingerprint, BookOrbit key and time. It moves and is deleted with that store.
+Local deletions are reported only when both directions are on. A missing or
+damaged file, or a missing clipping store, makes BookOrbit offer everything again
+and delete nothing. Received quotes are located by text near the KOReader position.

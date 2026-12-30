@@ -21,6 +21,6 @@ done
   -Istubs -I../../test/clipping_store/stubs -I../../test/library_builder/stubs -I../../test/koreader_xpath_resolver/stubs \
   -I../../src -I../../lib/Serialization -I../../lib/Utf8 -I../../lib/KOReaderSync -I../../lib/Epub -I../../lib/LibraryIndex \
   -I../../lib/XmlParserUtils -I../../lib/expat -isystem "$JSON_DIR" test_highlights.cpp \
-  ../../src/apps_local/bookorbit/BookOrbitHighlights.cpp ../../src/apps_local/bookorbit/BookOrbitUpload.cpp ../../src/ClippingStore.cpp ../../lib/Utf8/Utf8.cpp \
+  ../../src/apps_local/bookorbit/BookOrbitHighlights.cpp ../../src/apps_local/bookorbit/BookOrbitQuoteFinder.cpp ../../src/apps_local/bookorbit/BookOrbitUpload.cpp ../../lib/Epub/Epub/htmlEntities.cpp ../../src/ClippingStore.cpp ../../lib/Utf8/Utf8.cpp \
   ../../lib/KOReaderSync/ChapterXPathResolver.cpp "$BUILD_DIR"/xml*.o -o "$BUILD_DIR/test_highlights"
 "$BUILD_DIR/test_highlights" "$@"

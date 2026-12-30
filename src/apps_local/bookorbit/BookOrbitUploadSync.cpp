@@ -45,15 +45,14 @@ UploadResult pullReadingStats(const Store& account, const std::function<bool()>&
       cancelled);
 }
 
-UploadResult syncHighlights(const Store& account, const ClippingStore& clippings, const std::string& documentHash,
+UploadResult syncHighlights(const Store& account, ClippingStore& clippings, const std::string& documentHash,
                             const BookOpener& openBook, const std::function<bool()>& cancelled) {
-  if (!account.syncHighlights || !account.configured() || !clippings.hasClippings()) return UploadResult::Done;
+  if (!account.syncsHighlights(clippings.hasClippings()) || !account.configured()) return UploadResult::Done;
   Connection connection(account, cancelled);
-  return uploadHighlights(
-      clippings, documentHash, connection.target, openBook,
-      [&](const std::string& body, std::string& response) {
-        return connection.post("/plugin/annotations/exchange", body, response);
-      },
+  return exchangeHighlights(
+      clippings, documentHash, connection.target, {account.syncHighlights, account.pullHighlights}, openBook,
+      [&](const char* method, const std::string& path, const std::string& body, const JsonDocument& filter,
+          JsonDocument& result) { return connection.fetch(method, path, body, filter, result); },
       cancelled);
 }
 

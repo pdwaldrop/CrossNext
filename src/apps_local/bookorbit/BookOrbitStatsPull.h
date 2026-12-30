@@ -15,9 +15,6 @@ namespace bookorbit {
 
 class Store;
 
-using Fetch = std::function<int(const char* method, const std::string& path, const std::string& body,
-                                const JsonDocument& filter, JsonDocument& result)>;
-
 UploadResult pullReading(readingstats::Repository& journal, const UploadTarget& target, const Fetch& fetch,
                          const std::function<bool()>& cancelled);
 

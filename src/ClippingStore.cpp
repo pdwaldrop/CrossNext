@@ -375,6 +375,8 @@ bool ClippingStore::nextDeletion(uint32_t& offset, char (&id)[65]) const {
   return true;
 }
 
+bool ClippingStore::isStored() const { return Storage.exists(storeFilePath.c_str()); }
+
 bool ClippingStore::finishDeletions() {
   const std::string path = storeFilePath + ".deleted";
   if (!Storage.exists(path.c_str()) || Storage.remove(path.c_str())) return true;

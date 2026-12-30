@@ -24,6 +24,7 @@
 
 #include "BookOrbit.h"
 #include "BookOrbitConnection.h"
+#include "BookOrbitJson.h"
 #include "MappedInputManager.h"
 #include "apps_local/library/LibraryMenu.h"
 #include "apps_local/ui/CatalogHeader.h"
@@ -79,13 +80,6 @@ const char* statusLabel(std::string_view status) {
     if (status == STATUSES[n].value) return I18N.get(STATUSES[n].label);
   return nullptr;
 }
-
-class CatalogAllocator final : public ArduinoJson::Allocator {
- public:
-  void* allocate(size_t size) override { return HalMemory::allocatePsram(size).release(); }
-  void deallocate(void* p) override { HalMemory::PsramDeleter{}(static_cast<uint8_t*>(p)); }
-  void* reallocate(void* p, size_t size) override { return HalMemory::reallocatePsram(p, size); }
-};
 
 std::string catalogLabel(std::string_view full) {
   size_t end = std::min(full.size(), MAX_LABEL_BYTES);
@@ -321,7 +315,7 @@ void BookOrbitCatalogActivity::openBooks(std::string booksQuery, const Level fro
 void BookOrbitCatalogActivity::fetchShelves() {
   closeRouting();
   beginLoading();
-  CatalogAllocator allocator;
+  PsramJsonAllocator allocator;
   JsonDocument filter, data(&allocator);
   filter["items"][0]["title"] = true;
   filter["items"][0]["booksHref"] = true;
@@ -364,7 +358,7 @@ void BookOrbitCatalogActivity::fetchBooks() {
   std::string url = apiUrl + "/books?" + listQuery + "&format=epub&size=" + std::to_string(PAGE_SIZE) +
                     "&page=" + std::to_string(page);
   if (!query.empty()) url += "&q=" + pluginhttp::urlEncodeQuery(query);
-  CatalogAllocator allocator;
+  PsramJsonAllocator allocator;
   JsonDocument filter, data(&allocator);
   filter["items"][0]["id"] = true;
   filter["items"][0]["title"] = true;
@@ -486,7 +480,7 @@ void BookOrbitCatalogActivity::applyChoice() {
     case Choice::Rating: {
       closeRouting();
       beginLoading();
-      CatalogAllocator allocator;
+      PsramJsonAllocator allocator;
       JsonDocument filter, data(&allocator);
       filter["rating"] = true;
       if (!fetchJson(apiUrl + "/books/" + std::to_string(book.id), filter, data)) return;
@@ -568,7 +562,7 @@ void BookOrbitCatalogActivity::downloadBook(Book& book) {
   uint64_t size = 0;
   std::string hash, contentVersion, variant;
   {
-    CatalogAllocator allocator;
+    PsramJsonAllocator allocator;
     JsonDocument filter, data(&allocator);
     filter["files"][0]["id"] = true;
     filter["files"][0]["format"] = true;

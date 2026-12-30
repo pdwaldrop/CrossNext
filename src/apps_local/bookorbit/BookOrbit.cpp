@@ -110,6 +110,7 @@ void Store::toJson(JsonDocument& doc) const {
   doc["syncStats"] = syncStats;
   doc["syncHighlights"] = syncHighlights;
   doc["pullStats"] = pullStats;
+  doc["pullHighlights"] = pullHighlights;
 }
 
 bool Store::fromJson(JsonVariantConst doc) {
@@ -128,6 +129,7 @@ bool Store::fromJson(JsonVariantConst doc) {
   syncStats = doc["syncStats"] | false;
   syncHighlights = doc["syncHighlights"] | false;
   pullStats = doc["pullStats"] | false;
+  pullHighlights = doc["pullHighlights"] | false;
   return true;
 }
 

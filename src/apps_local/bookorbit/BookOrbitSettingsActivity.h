@@ -22,6 +22,7 @@ class SettingsActivity final : public UiListActivity {
     SyncStats,
     PullStats,
     SyncHighlights,
+    PullHighlights,
     SyncNow,
     Count
   };

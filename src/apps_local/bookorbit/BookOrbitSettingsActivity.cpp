@@ -272,11 +272,12 @@ SettingsActivity::SettingsActivity(GfxRenderer& renderer, MappedInputManager& in
                                      StrId::STR_BOOKORBIT_SYNC_STATS,
                                      StrId::STR_BOOKORBIT_PULL_STATS,
                                      StrId::STR_BOOKORBIT_SYNC_QUOTES,
+                                     StrId::STR_BOOKORBIT_PULL_QUOTES,
                                      StrId::STR_BOOKORBIT_SYNC_NOW};
   static constexpr fui::BitmapRef icons[] = {
       settingsicons::Servers, settingsicons::BookInfo, settingsicons::Lock,  settingsicons::Wifi, settingsicons::Books,
       settingsrowart::Folder, settingsicons::Sliders,  settingsrowart::Moon, settingsicons::Wake, settingsicons::Stats,
-      settingsicons::Stats,   settingsicons::Book,     settingsicons::Sync};
+      settingsicons::Stats,   settingsicons::Book,     settingsicons::Book,  settingsicons::Sync};
   static_assert(std::size(labels) == ROW_COUNT && std::size(icons) == ROW_COUNT);
   for (int i = 0; i < ROW_COUNT; ++i) {
     rows[i].label = I18N.get(labels[i]);
@@ -350,15 +351,17 @@ void SettingsActivity::activateIndex(const int index) {
     case Row::SyncOnWake:
     case Row::SyncStats:
     case Row::PullStats:
-    case Row::SyncHighlights: {
+    case Row::SyncHighlights:
+    case Row::PullHighlights: {
       {
         RenderLock lock(*this);
-        auto& choice = row == Row::SyncBehavior  ? settings.smartSync
-                       : row == Row::SyncOnSleep ? settings.syncOnSleep
-                       : row == Row::SyncOnWake  ? settings.syncOnWake
-                       : row == Row::SyncStats   ? settings.syncStats
-                       : row == Row::PullStats   ? settings.pullStats
-                                                 : settings.syncHighlights;
+        auto& choice = row == Row::SyncBehavior     ? settings.smartSync
+                       : row == Row::SyncOnSleep    ? settings.syncOnSleep
+                       : row == Row::SyncOnWake     ? settings.syncOnWake
+                       : row == Row::SyncStats      ? settings.syncStats
+                       : row == Row::PullStats      ? settings.pullStats
+                       : row == Row::SyncHighlights ? settings.syncHighlights
+                                                    : settings.pullHighlights;
         choice = !choice;
       }
       settings.saveToFile(true);
@@ -411,6 +414,7 @@ void SettingsActivity::buildScreen(UiScreen& screen) {
   GUI.setCheckboxRow(rows[static_cast<int>(Row::SyncStats)], settings.syncStats);
   GUI.setCheckboxRow(rows[static_cast<int>(Row::PullStats)], settings.pullStats);
   GUI.setCheckboxRow(rows[static_cast<int>(Row::SyncHighlights)], settings.syncHighlights);
+  GUI.setCheckboxRow(rows[static_cast<int>(Row::PullHighlights)], settings.pullHighlights);
 
   freeink::ui::ListProps props;
   props.items = rows;

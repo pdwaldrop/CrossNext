@@ -4,14 +4,23 @@
 #include <HalStorage.h>
 #include <LibraryFormat.h>
 #include <Logging.h>
-#include <Memory.h>
+#include <MD5Builder.h>
+#include <Utf8.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <cinttypes>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
+#include <string_view>
+#include <vector>
 
+#include "BookOrbitJson.h"
+#include "BookOrbitQuoteFinder.h"
 #include "ClippingStore.h"
+#include "activities/RenderLock.h"
 
 namespace bookorbit {
 namespace {
@@ -19,6 +28,10 @@ namespace {
 constexpr size_t MAX_BATCH = 20;
 constexpr size_t MAX_BATCH_BYTES = 12 * 1024;
 constexpr auto MAX_BATCH_TIME = std::chrono::seconds(4);
+constexpr int MAX_ROUNDS = 100;
+constexpr time_t CLOCK_SET_AFTER = 1577836800;
+
+using Key = std::array<uint8_t, 16>;
 
 uint64_t fingerprint(const Clipping& clipping) {
   const uint32_t fields[] = {clipping.spineIndex,   clipping.startOffset, clipping.endOffset,
@@ -27,37 +40,80 @@ uint64_t fingerprint(const Clipping& clipping) {
   return library::clixPathHash(reinterpret_cast<const char*>(fields), sizeof(fields));
 }
 
-struct SentHighlights {
-  std::unique_ptr<uint64_t[]> items;
-  size_t count = 0;
+struct KnownQuote {
+  uint64_t item = 0;
+  Key key{};
+  char time[20]{};
+  uint32_t reserved = 0;
+};
+static_assert(sizeof(KnownQuote) == 48);
 
-  bool contains(uint64_t item) const {
-    return std::find(items.get(), items.get() + count, item) != items.get() + count;
+struct State {
+  static constexpr uint32_t MAGIC = 0x32484F42;
+  struct Header {
+    uint32_t magic;
+    uint32_t received;
+    uint64_t account;
+  };
+
+  std::vector<KnownQuote> quotes;
+  bool received = false;
+
+  auto find(uint64_t item) {
+    return std::find_if(quotes.begin(), quotes.end(), [&](const auto& quote) { return quote.item == item; });
+  }
+  auto find(const Key& key) {
+    return std::find_if(quotes.begin(), quotes.end(), [&](const auto& quote) { return quote.key == key; });
   }
 
-  bool load(const std::string& path, uint64_t account, size_t extra) {
-    constexpr size_t MAX_ITEMS = 2 * CLIPPING_MAX_PER_BOOK;
+  void load(const std::string& path, uint64_t account) {
     HalFile file;
-    uint64_t owner = 0;
-    if (Storage.exists(path.c_str()) && Storage.openFileForRead("ORBIT", path, file) &&
-        file.read(&owner, sizeof(owner)) == static_cast<int>(sizeof(owner)) && owner == account)
-      count = file.size() / sizeof(owner) - 1;
-    if (count > MAX_ITEMS) count = 0;
-    items = makeUniqueNoThrow<uint64_t[]>(count + extra);
-    if (!items) return false;
-    const size_t size = count * sizeof(items[0]);
-    if (size && file.read(items.get(), size) != static_cast<int>(size)) count = 0;
-    return true;
+    Header header{};
+    if (!Storage.exists(path.c_str()) || !Storage.openFileForRead("ORBIT", path, file) ||
+        file.read(&header, sizeof(header)) != static_cast<int>(sizeof(header)) || header.magic != MAGIC ||
+        header.account != account)
+      return;
+    const size_t size = file.size() - sizeof(header);
+    if (size % sizeof(KnownQuote) || size / sizeof(KnownQuote) > 2 * CLIPPING_MAX_PER_BOOK) return;
+    quotes.resize(size / sizeof(KnownQuote));
+    if (size && file.read(quotes.data(), size) != static_cast<int>(size))
+      quotes.clear();
+    else
+      received = header.received;
   }
 
   bool save(const std::string& path, uint64_t account) const {
-    const size_t size = count * sizeof(items[0]);
+    const Header header{MAGIC, received, account};
+    const size_t size = quotes.size() * sizeof(KnownQuote);
     HalFile file;
-    return Storage.openFileForWrite("ORBIT", path, file) &&
-           file.write(reinterpret_cast<const uint8_t*>(&account), sizeof(account)) == sizeof(account) &&
-           file.write(reinterpret_cast<const uint8_t*>(items.get()), size) == size && file.close();
+    if (Storage.openFileForWrite("ORBIT", path, file) &&
+        file.write(reinterpret_cast<const uint8_t*>(&header), sizeof(header)) == sizeof(header) &&
+        file.write(reinterpret_cast<const uint8_t*>(quotes.data()), size) == size && file.close())
+      return true;
+    LOG_ERR("ORBIT", "Could not save highlight state");
+    return false;
   }
 };
+
+Key keyOf(const char* time, std::string_view place) {
+  MD5Builder md5;
+  md5.begin();
+  md5.add(reinterpret_cast<const uint8_t*>(time), strlen(time));
+  md5.add(reinterpret_cast<const uint8_t*>("|"), 1);
+  md5.add(reinterpret_cast<const uint8_t*>(place.data()), place.size());
+  md5.calculate();
+  Key key;
+  md5.getBytes(key.data());
+  return key;
+}
+
+void appendHex(std::string& body, const Key& key) {
+  static constexpr char DIGITS[] = "0123456789abcdef";
+  for (const uint8_t byte : key) {
+    body += DIGITS[byte >> 4];
+    body += DIGITS[byte & 15];
+  }
+}
 
 void appendString(std::string& body, const char* key, const char* value) {
   body.append(",\"").append(key).append("\":\"");
@@ -75,89 +131,350 @@ void appendString(std::string& body, const char* key, const char* value) {
   body += '"';
 }
 
-// BookOrbit treats an equal time with another start as a moved highlight, so undated quotes get distinct times.
-void appendTime(std::string& body, const Clipping& clipping, uint64_t item) {
-  constexpr time_t UNDATED_START = 946684800;
-  constexpr uint32_t UNDATED_SPAN = 15 * 365 * 86400;
-  const time_t time = clipping.timestamp ? static_cast<time_t>(clipping.timestamp)
-                                         : UNDATED_START + static_cast<time_t>(item % UNDATED_SPAN);
+void formatTime(char (&text)[20], time_t time) {
   tm local{};
   localtime_r(&time, &local);
-  char text[96];
-  snprintf(text, sizeof(text), "{\"datetime\":\"%04d-%02d-%02d %02d:%02d:%02d\"", local.tm_year + 1900,
-           local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec);
-  body += text;
+  snprintf(text, sizeof(text), "%04u-%02u-%02u %02u:%02u:%02u", (local.tm_year + 1900U) % 10000U,
+           (local.tm_mon + 1U) % 100U, local.tm_mday % 100U, local.tm_hour % 100U, local.tm_min % 100U,
+           local.tm_sec % 100U);
 }
 
-void appendRange(std::string& body, const std::shared_ptr<Epub>& book, const Clipping& clipping) {
-  std::string start, end;
+// BookOrbit treats an equal time with another start as a moved highlight, so undated quotes get distinct times.
+time_t timeOf(const Clipping& clipping, uint64_t item) {
+  constexpr time_t UNDATED_START = 946684800;
+  constexpr uint32_t UNDATED_SPAN = 15 * 365 * 86400;
+  return clipping.timestamp ? static_cast<time_t>(clipping.timestamp)
+                            : UNDATED_START + static_cast<time_t>(item % UNDATED_SPAN);
+}
+
+uint32_t readTime(const char* text) {
+  tm local{};
+  if (sscanf(text, "%d-%d-%d %d:%d:%d", &local.tm_year, &local.tm_mon, &local.tm_mday, &local.tm_hour, &local.tm_min,
+             &local.tm_sec) != 6)
+    return 0;
+  local.tm_year -= 1900;
+  local.tm_mon -= 1;
+  local.tm_isdst = -1;
+  return static_cast<uint32_t>(std::max<time_t>(mktime(&local), 0));
+}
+
+std::string findRange(const std::shared_ptr<Epub>& book, const Clipping& clipping, std::string& end) {
+  std::string start;
+  end.clear();
   if (clipping.startOffset < clipping.endOffset && clipping.endOffset != UINT32_MAX)
     start = ChapterXPathResolver::findXPathRangeForVisibleText(book, clipping.spineIndex, clipping.startOffset,
                                                                clipping.endOffset, end);
   else if (clipping.paragraphIndex != UINT16_MAX)
     start = ChapterXPathResolver::findXPathForParagraph(book, clipping.spineIndex, clipping.paragraphIndex);
   if (start.empty()) start = "/body/DocFragment[" + std::to_string(clipping.spineIndex + 1) + "]/body";
-  appendString(body, "pos0", start.c_str());
-  if (!end.empty()) appendString(body, "pos1", end.c_str());
+  return start;
 }
 
-}  // namespace
+void copyText(char* out, size_t size, const char* text) {
+  snprintf(out, size, "%s", text);
+  out[utf8SafeTruncateBuffer(out, strlen(out))] = '\0';
+}
 
-UploadResult uploadHighlights(const ClippingStore& clippings, const std::string& documentHash,
-                              const UploadTarget& target, const BookOpener& openBook, const UploadPost& post,
-                              const std::function<bool()>& cancelled) {
-  const size_t count = clippings.clippingCount();
-  if (!count) return UploadResult::Done;
-  const std::string statePath = clippings.bookOrbitStatePath();
-  SentHighlights sent;
-  if (!sent.load(statePath, target.account, count)) {
-    LOG_ERR("ORBIT", "OOM: highlight state");
-    return UploadResult::Failed;
+struct Arrival {
+  Quote quote;
+  char time[20];
+  const char* chapter;
+  uint32_t serverId;
+  uint32_t version;
+  int spine;
+  uint64_t replaces;
+  bool applied;
+};
+
+class Exchange {
+ public:
+  Exchange(ClippingStore& clippings, const std::string& documentHash, const UploadTarget& target,
+           const HighlightOptions& options, const BookOpener& openBook, const Fetch& fetch,
+           const std::function<bool()>& cancelled)
+      : clippings(clippings),
+        documentHash(documentHash),
+        target(target),
+        options(options),
+        openBook(openBook),
+        fetch(fetch),
+        cancelled(cancelled),
+        path(clippings.bookOrbitStatePath()) {}
+
+  UploadResult run() {
+    state.load(path, target.account);
+    // Quotes sent before receiving was turned on may be gone here, so BookOrbit offers them again instead of deleting.
+    fresh = !state.received || !clippings.isStored();
+    if (state.received && !options.receive) {
+      state.received = false;
+      if (!state.save(path, target.account)) return UploadResult::Failed;
+    }
+    std::erase_if(state.quotes,
+                  [&](const auto& quote) { return findClipping(quote.item) == clippings.clippingCount(); });
+
+    size_t next = 0;
+    for (int round = 0; round < MAX_ROUNDS; ++round) {
+      if (stopped()) return UploadResult::Cancelled;
+      const size_t before = state.quotes.size();
+      std::string body;
+      const auto built = appendChanges(body, next);
+      if (built != UploadResult::Done) return built;
+      const bool last = next == clippings.clippingCount();
+      if (!options.receive && body.empty()) return UploadResult::Done;
+
+      PsramJsonAllocator allocator;
+      JsonDocument filter, data(&allocator);
+      const auto sent = send(body, last, filter, data);
+      if (sent != UploadResult::Done) return sent;
+      const auto result = data["results"][0].as<JsonObjectConst>();
+      if (result.isNull()) {
+        const bool known = data["unmatched"][0].is<const char*>() || data["positionIncompatible"][0].is<const char*>();
+        return known ? UploadResult::Done : UploadResult::Failed;
+      }
+      if (options.receive) {
+        fresh = false;
+        state.received = true;
+      }
+      if ((options.receive || state.quotes.size() != before) && !state.save(path, target.account))
+        return UploadResult::Failed;
+      if (!last) continue;
+      if (!options.receive) return UploadResult::Done;
+      const auto applied = apply(result["toApply"]);
+      if (applied != UploadResult::Done || !progressed || !(result["more"] | false)) return applied;
+    }
+    return UploadResult::Done;
   }
 
+ private:
+  ClippingStore& clippings;
+  const std::string& documentHash;
+  const UploadTarget& target;
+  const HighlightOptions& options;
+  const BookOpener& openBook;
+  const Fetch& fetch;
+  const std::function<bool()>& cancelled;
+  const std::string path;
+  State state;
   std::shared_ptr<Epub> book;
-  std::string body, text, response;
-  for (size_t index = 0; index < count;) {
-    const size_t before = sent.count;
+  bool fresh = false;
+  bool progressed = false;
+
+  bool stopped() const { return cancelled && cancelled(); }
+
+  size_t findClipping(uint64_t item) const {
+    size_t index = 0;
+    while (index < clippings.clippingCount() && fingerprint(*clippings.clippingAt(index)) != item) ++index;
+    return index;
+  }
+
+  std::string idPrefix() const {
+    char prefix[32];
+    snprintf(prefix, sizeof(prefix), "bookorbit-%016" PRIx64 "-", target.account);
+    return prefix;
+  }
+
+  UploadResult appendChanges(std::string& body, size_t& index) {
+    const std::string received = idPrefix();
     const auto started = std::chrono::steady_clock::now();
-    body.clear();
-    for (; index < count && sent.count - before < MAX_BATCH && body.size() < MAX_BATCH_BYTES; ++index) {
+    std::string text, end;
+    size_t added = 0;
+    for (; index < clippings.clippingCount() && added < MAX_BATCH && body.size() < MAX_BATCH_BYTES; ++index) {
       const Clipping& clipping = *clippings.clippingAt(index);
       const uint64_t item = fingerprint(clipping);
-      if (!clipping.textLength || sent.contains(item)) continue;
-      if (sent.count > before && std::chrono::steady_clock::now() - started >= MAX_BATCH_TIME) break;
-      if (cancelled && cancelled()) return UploadResult::Cancelled;
+      if (!options.send || !clipping.textLength || std::string_view(clipping.id).starts_with(received) ||
+          state.find(item) != state.quotes.end())
+        continue;
+      if (added && std::chrono::steady_clock::now() - started >= MAX_BATCH_TIME) break;
+      if (stopped()) return UploadResult::Cancelled;
       if (!book && !(book = openBook())) return UploadResult::Failed;
       if (!clippings.readClippingText(clipping, text)) return UploadResult::Failed;
-      if (body.empty())
-        body =
-            beginUploadBody(target) + R"({"hash":")" + documentHash + R"(","keys":[],"keysComplete":false,"changes":[)";
-      else
-        body += ',';
-      appendTime(body, clipping, item);
-      body += R"(,"drawer":"lighten","posFormat":"xpointer")";
-      appendRange(body, book, clipping);
+      KnownQuote quote{.item = item};
+      formatTime(quote.time, timeOf(clipping, item));
+      const std::string start = findRange(book, clipping, end);
+      quote.key = keyOf(quote.time, start);
+      if (added++) body += ',';
+      body.append(R"({"datetime":")").append(quote.time).append(R"(","drawer":"lighten","posFormat":"xpointer")");
+      appendString(body, "pos0", start.c_str());
+      if (!end.empty()) appendString(body, "pos1", end.c_str());
       appendString(body, "text", text.c_str());
       if (clipping.chapterTitle[0]) appendString(body, "chapter", clipping.chapterTitle);
       body += '}';
-      sent.items[sent.count++] = item;
+      state.quotes.push_back(quote);
     }
-    if (body.empty()) break;
-    body += "]}]}";
+    return UploadResult::Done;
+  }
 
-    response.clear();
-    const int status = post(body, response);
+  UploadResult send(const std::string& changes, bool last, JsonDocument& filter, JsonDocument& data) {
+    const bool complete = last && options.send && options.receive;
+    std::string body = beginUploadBody(target) + R"({"hash":")" + documentHash + R"(","keys":[)";
+    if (complete) {
+      for (const auto& quote : state.quotes) {
+        body += body.ends_with('[') ? R"({"k":")" : R"(,{"k":")";
+        appendHex(body, quote.key);
+        body.append(R"(","dt":")").append(quote.time).append("\"}");
+      }
+    }
+    body.append(R"(],"keysComplete":)").append(complete ? "true" : "false");
+    if (options.receive && (fresh || complete)) body.append(R"(,"sidecarState":")").append(fresh ? "new\"" : "known\"");
+    body.append(R"(,"changes":[)").append(changes).append("]}]");
+    if (const time_t now = time(nullptr); now > CLOCK_SET_AFTER) {
+      char text[20];
+      formatTime(text, now);
+      appendString(body, "deviceTime", text);
+    }
+    body += '}';
+
+    filter["results"][0]["bookId"] = true;
+    filter["unmatched"][0] = true;
+    filter["positionIncompatible"][0] = true;
+    if (options.receive && last) {
+      filter["results"][0]["more"] = true;
+      auto wanted = filter["results"][0]["toApply"].to<JsonObject>();
+      for (const char* field : {"serverId", "version", "datetime", "text", "chapter", "pos0"})
+        wanted["add"][0][field] = wanted["edit"][0][field] = true;
+      wanted["edit"][0]["key"] = true;
+      wanted["delete"][0]["serverId"] = wanted["delete"][0]["key"] = true;
+    }
+    return request("/plugin/annotations/exchange", body, filter, data);
+  }
+
+  UploadResult request(const char* endpoint, const std::string& body, const JsonDocument& filter, JsonDocument& data) {
+    const int status = fetch("POST", endpoint, body, filter, data);
+    if (status >= 200 && status < 300) return UploadResult::Done;
     if (status == 404 || status == 405) return UploadResult::Unsupported;
-    const auto answer = status >= 200 && status < 300 ? readUploadAnswer(response) : UploadAnswer::Invalid;
-    if (answer == UploadAnswer::NoMatch) return UploadResult::Done;
-    if (answer == UploadAnswer::Invalid)
-      return cancelled && cancelled() ? UploadResult::Cancelled : UploadResult::Failed;
-    if (!sent.save(statePath, target.account)) {
-      LOG_ERR("ORBIT", "Could not save highlight state");
-      return UploadResult::Failed;
+    return stopped() ? UploadResult::Cancelled : UploadResult::Failed;
+  }
+
+  auto findKey(const char* text) {
+    return std::find_if(state.quotes.begin(), state.quotes.end(), [&](const auto& quote) {
+      std::string key;
+      appendHex(key, quote.key);
+      return key == text;
+    });
+  }
+
+  bool remove(uint64_t item) {
+    const size_t index = findClipping(item);
+    if (index != clippings.clippingCount()) {
+      RenderLock lock;
+      if (!clippings.removeClippingAt(index)) return false;
+    }
+    std::erase_if(state.quotes, [&](const auto& quote) { return quote.item == item; });
+    return true;
+  }
+
+  bool sameText(uint64_t item, const char* text) const {
+    std::string saved;
+    const size_t index = findClipping(item);
+    return index != clippings.clippingCount() && clippings.readClippingText(index, saved) && saved == text;
+  }
+
+  void collect(JsonArrayConst entries, bool edits, std::vector<Arrival>& arrivals) {
+    for (JsonObjectConst entry : entries) {
+      const char* const place = entry["pos0"] | "";
+      const char* const text = entry["text"] | "";
+      auto& arrival = arrivals.emplace_back();
+      arrival.serverId = entry["serverId"] | uint32_t{0};
+      arrival.version = entry["version"] | uint32_t{0};
+      arrival.chapter = entry["chapter"] | "";
+      copyText(arrival.time, sizeof(arrival.time), entry["datetime"] | "");
+      arrival.spine = quoteSpine(place);
+      const Key key = keyOf(arrival.time, place);
+      const auto known = edits ? findKey(entry["key"] | "") : state.find(key);
+      if (known != state.quotes.end()) {
+        arrival.applied = !edits || !*place || (known->key == key && sameText(known->item, text));
+        arrival.replaces = known->item;
+      }
+      if (arrival.applied || arrival.spine < 0 || !readTime(arrival.time)) {
+        arrival.spine = -1;
+        continue;
+      }
+      arrival.quote.place = place;
+      arrival.quote.text = text;
+      if (arrival.quote.text.size() > CLIPPING_TEXT_MAX)
+        arrival.quote.text = arrival.quote.text.substr(0, utf8SafeTruncateBuffer(text, CLIPPING_TEXT_MAX));
+      if (arrival.quote.text.empty()) arrival.spine = -1;
     }
   }
-  return UploadResult::Done;
+
+  bool store(Arrival& arrival) {
+    Clipping clipping;
+    snprintf(clipping.id, sizeof(clipping.id), "%s%" PRIu32, idPrefix().c_str(), arrival.serverId);
+    clipping.spineIndex = arrival.spine;
+    clipping.pageCount = 0;
+    clipping.timestamp = readTime(arrival.time);
+    clipping.startOffset = arrival.quote.start;
+    clipping.endOffset = arrival.quote.end;
+    clipping.textLength = arrival.quote.text.size();
+    copyText(clipping.chapterTitle, sizeof(clipping.chapterTitle), arrival.chapter);
+    {
+      RenderLock lock;
+      if (!clippings.applyRemote(clipping, std::string(arrival.quote.text), false)) return false;
+    }
+    KnownQuote quote{.item = fingerprint(clipping), .key = keyOf(arrival.time, arrival.quote.place)};
+    std::copy(std::begin(arrival.time), std::end(arrival.time), quote.time);
+    if (arrival.replaces && arrival.replaces != quote.item && !remove(arrival.replaces)) return false;
+    std::erase_if(state.quotes, [&](const auto& known) { return known.item == quote.item; });
+    state.quotes.push_back(quote);
+    return true;
+  }
+
+  bool storeChapter(std::vector<Arrival>& arrivals, int spine) {
+    std::vector<Quote*> quotes;
+    for (auto& arrival : arrivals)
+      if (arrival.spine == spine) quotes.push_back(&arrival.quote);
+    if (!book && !(book = openBook())) return false;
+    if (spine < book->getSpineItemsCount()) locateQuotes(book, spine, quotes.data(), quotes.size());
+    for (auto& arrival : arrivals) {
+      if (arrival.spine != spine) continue;
+      arrival.applied = spine < book->getSpineItemsCount() && store(arrival);
+      arrival.spine = -1;
+    }
+    return true;
+  }
+
+  UploadResult apply(JsonObjectConst changes) {
+    progressed = false;
+    std::vector<Arrival> arrivals;
+    collect(changes["edit"], true, arrivals);
+    collect(changes["add"], false, arrivals);
+    std::string applied, deleted;
+    for (JsonObjectConst entry : changes["delete"].as<JsonArrayConst>()) {
+      const auto known = findKey(entry["key"] | "");
+      const bool done = known == state.quotes.end() || remove(known->item);
+      appendAnswer(deleted, entry["serverId"] | uint32_t{0}, done);
+    }
+    for (const auto& arrival : arrivals) {
+      if (arrival.spine < 0) continue;
+      if (stopped()) break;
+      if (!storeChapter(arrivals, arrival.spine)) return UploadResult::Failed;
+    }
+    for (const auto& arrival : arrivals)
+      if (arrival.spine < 0) appendAnswer(applied, arrival.serverId, arrival.applied, arrival.version);
+    if (applied.empty() && deleted.empty()) return stopped() ? UploadResult::Cancelled : UploadResult::Done;
+    if (!state.save(path, target.account)) return UploadResult::Failed;
+
+    const std::string body = beginUploadBody(target) + R"({"hash":")" + documentHash + R"(","applied":[)" + applied +
+                             R"(],"deleted":[)" + deleted + "]}]}";
+    JsonDocument filter, data;
+    filter.set(false);
+    return request("/plugin/annotations/exchange-ack", body, filter, data);
+  }
+
+  void appendAnswer(std::string& body, uint32_t serverId, bool done, uint32_t version = 0) {
+    if (!body.empty()) body += ',';
+    body += R"({"serverId":)" + std::to_string(serverId);
+    if (version) body += R"(,"version":)" + std::to_string(version);
+    body += done ? R"(,"status":"applied"})" : R"(,"status":"failed"})";
+    progressed |= done;
+  }
+};
+
+}  // namespace
+
+UploadResult exchangeHighlights(ClippingStore& clippings, const std::string& documentHash, const UploadTarget& target,
+                                const HighlightOptions& options, const BookOpener& openBook, const Fetch& fetch,
+                                const std::function<bool()>& cancelled) {
+  return Exchange(clippings, documentHash, target, options, openBook, fetch, cancelled).run();
 }
 
 }  // namespace bookorbit

@@ -33,6 +33,7 @@ class Store final : public PersistableStore<Store> {
   KOReaderEndpoint endpoint(const std::function<bool()>& cancelled = {}) const;
   uint64_t accountId() const;
   bool pullsStats() const { return pullStats && authenticated(); }
+  bool syncsHighlights(bool hasQuotes) const { return pullHighlights || (syncHighlights && hasQuotes); }
   void setUrl(std::string value);
   bool setDownloadFolder(std::string value);
   std::string url;
@@ -45,6 +46,7 @@ class Store final : public PersistableStore<Store> {
   bool syncStats = false;
   bool syncHighlights = false;
   bool pullStats = false;
+  bool pullHighlights = false;
 
  private:
   bool authenticationVerified = false;
