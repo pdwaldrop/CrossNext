@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <string_view>
 
 namespace onlinelookup {
@@ -77,11 +78,30 @@ bool usesAsCommonWord(const std::string& text, std::string word) {
   return false;
 }
 
-bool describesName(const std::string& text) {
-  const auto opening = std::string_view(text).substr(0, 250);
-  for (const char* kind : {"given name", "surname", "family name"})
-    if (opening.find(kind) != std::string_view::npos) return true;
-  return false;
+bool opensWith(const std::string& text, const std::initializer_list<const char*> kinds) {
+  auto opening = text.substr(0, 250);
+  std::transform(opening.begin(), opening.end(), opening.begin(),
+                 [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return std::any_of(kinds.begin(), kinds.end(),
+                     [&](const char* kind) { return opening.find(kind) != std::string::npos; });
+}
+
+// Lists introduce their entries with a colon, which the plain text runs into the first entry.
+bool isListPage(const std::string& text) {
+  const size_t colon = text.find(':');
+  if (colon != std::string::npos && colon < 250 &&
+      (colon + 1 == text.size() || text[colon + 1] == '\n' ||
+       std::isupper(static_cast<unsigned char>(text[colon + 1]))))
+    return true;
+  return opensWith(text, {"given name", "surname", "family name", " is a name", "may refer to", "can refer to"});
+}
+
+// An ordinary word sharing its title with a game, a band or a town is not about them.
+bool isNamesake(const std::string& query, const std::string& about) {
+  return std::islower(static_cast<unsigned char>(query[0])) && query.find_first_of(" \n") == std::string::npos &&
+         opensWith(about, {"video game", "song by", "single by", "album by", "studio album", "novel by",
+                           "film directed", " film by", "television series", "tv series", "rock band", "pop band",
+                           "metal band", "punk band", "musical group", "manga series", "village in", "town in"});
 }
 
 bool containsWords(const std::string_view text, const std::string_view words, size_t minimum) {
@@ -118,15 +138,15 @@ Status wikipedia(const Transport& send, const Passage& passage, const char* lang
   std::string body;
   int code = send("GET", site + "/api/rest_v1/page/summary/" + title, {}, {}, body);
   JsonDocument doc;
-  if (code == 200 && read(body, R"({"type":1,"title":1,"extract":1})", doc) &&
+  if (code == 200 && read(body, R"({"type":1,"title":1,"extract":1,"description":1})", doc) &&
       !std::strcmp(doc["type"] | "", "standard")) {
     answer = {doc["title"] | "", doc["extract"] | ""};
     trimEnd(answer.text);
-    if (!answer.text.empty()) {
-      if (isBookArticle(query, passage.book, answer.title)) return Status::OnlyBook;
-      return name && (usesAsCommonWord(answer.text, query) || describesName(answer.text)) ? Status::NotFound
-                                                                                          : Status::Ok;
-    }
+    if (isBookArticle(query, passage.book, answer.title)) return Status::OnlyBook;
+    if (!answer.text.empty() && !isListPage(answer.text) && !(name && usesAsCommonWord(answer.text, query)) &&
+        !isNamesake(query, std::string(doc["description"] | "") + "\n" + answer.text))
+      return Status::Ok;
+    answer.text.clear();
   } else if (code != 200 && code != 404) {
     return failure(code);
   }
@@ -153,7 +173,7 @@ Status wikipedia(const Transport& send, const Passage& passage, const char* lang
     std::string found = page["title"] | "";
     const bool aboutBook = isBookArticle(query, passage.book, found);
     book |= aboutBook;
-    if (text.empty() || aboutBook || !sameSubject(query, found)) {
+    if (text.empty() || aboutBook || !sameSubject(query, found) || isListPage(text) || isNamesake(query, text)) {
       if (answer.title.empty()) answer.title = std::move(found);
       continue;
     }
@@ -169,16 +189,14 @@ Status explain(const Transport& send, const Passage& passage, const char* langua
   doc["systemInstruction"]["parts"][0]["text"] =
       std::string(
           "You help someone who is reading a book. Explain the selected text as the author uses it at this point in "
-          "the "
-          "story. If it is in another language, translate it first. If it names or alludes to a person, place, event "
-          "or "
-          "work, say briefly what that is. You may use what you know of the book, but only up to the reader's "
-          "position. "
-          "Never reveal or hint at anything that comes later. If you are not sure, say so. Begin with the meaning "
-          "itself, "
-          "like a dictionary or a footnote. Never mention the sentence, passage, context, text or selection, so no "
-          "phrases such as \"in this sentence\", \"here\" or \"in this context\". Use plain text without Markdown, at "
-          "most 80 words, written in ") +
+          "the story. If it is in another language, translate it first. If it names or alludes to a real person, "
+          "place, event or work, say briefly what that is. For the book's own characters and events, rely only on the "
+          "text provided and on what has certainly been told before the reader's position. Say who a character is, "
+          "never what happens to them, and leave out anything that might come later. Do not say that something was "
+          "left out. If you are not sure, say so. Begin with the meaning itself, like a dictionary or a footnote. "
+          "Never mention the sentence, passage, context, text or selection, so no phrases such as \"in this "
+          "sentence\", \"here\" or \"in this context\". Use plain text without Markdown, at most 80 words, written "
+          "in ") +
       language + ".";
   std::string prompt;
   const auto add = [&prompt](const char* label, const char* value) {

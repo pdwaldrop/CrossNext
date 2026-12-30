@@ -352,6 +352,15 @@ void DictionaryDefinitionActivity::wrapText() {
   // Trim trailing blank lines so the last page is not empty padding.
   while (!lines.empty() && lines.back().len == 0) lines.pop_back();
 
+  // Keep the source credit on a page with text.
+  if (const int count = static_cast<int>(lines.size());
+      view == View::Online && linesPerPage > 2 && count > linesPerPage && lines[count - 2].len == 0) {
+    if (count % linesPerPage == 1)
+      lines.erase(lines.end() - 2);
+    else if (count % linesPerPage == 2)
+      lines.insert(lines.end() - 3, Line{lines[count - 3].start, 0});
+  }
+
   totalPages = std::max(1, (static_cast<int>(lines.size()) + linesPerPage - 1) / linesPerPage);
   currentPage = 0;
 }

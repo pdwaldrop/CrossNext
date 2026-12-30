@@ -430,7 +430,14 @@ void ClipSelectionActivity::confirmSelection(const ClippingResult::Action action
   }
   result.startPageOffset = words[first].pageOffset;
   if ((action == ClippingResult::Action::Lookup || action == ClippingResult::Action::Translate)) {
-    const auto anchor = lookupRect(words[first]);
+    auto anchor = lookupRect(words[first]);
+    for (int i = first + 1; i <= last && words[i].pageOffset == words[first].pageOffset && words[i].y == words[first].y;
+         ++i) {
+      const auto next = lookupRect(words[i]);
+      const int right = std::max(anchor.x + anchor.width, next.x + next.width);
+      anchor.x = std::min(anchor.x, next.x);
+      anchor.width = right - anchor.x;
+    }
     result.lookupX = anchor.x;
     result.lookupY = anchor.y;
     result.lookupWidth = anchor.width;

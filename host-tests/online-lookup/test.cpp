@@ -66,6 +66,21 @@ int main() {
   assert(wiki({herb}, a, "Basil", "\"Basil is a herb.") == Status::Ok);
   const Reply given{200, R"({"type":"standard","title":"Henry","extract":"Henry is a masculine given name."})"};
   assert(wiki({given}, a, "Henry", "Ask Henry.") == Status::NotFound);
+  const Reply names{
+      200,
+      R"json({"type":"standard","title":"Weary","extract":"Weary is a name, and may refer to:Weary Clyburn"})json"};
+  assert(wiki({names}, a, "Weary", "In life, Weary ran.") == Status::NotFound);
+  assert(wiki({names, {200, "{}"}}, a, "weary") == Status::NotFound && a.title == "Weary" && a.text.empty());
+  const Reply game{200, R"json({"type":"standard","title":"Clonk","description":"Video game series",)json"
+                        R"json("extract":"Clonk is a series."})json"};
+  assert(wiki({game, {200, "{}"}}, a, "clonk", "It hit with a clonk.") == Status::NotFound);
+  assert(wiki({game}, a, "Clonk", "They played Clonk.") == Status::Ok);
+  const Reply chess{200, R"json({"type":"standard","title":"Chess","description":"Strategy board game",)json"
+                         R"json("extract":"Chess is a board game for two players."})json"};
+  assert(wiki({chess}, a, "chess", "They played chess.") == Status::Ok);
+  const Reply platoon{200, R"json({"type":"standard","title":"Platoon","description":"Military unit",)json"
+                           R"json("extract":"A platoon is a unit that is part of a company."})json"};
+  assert(wiki({platoon}, a, "platoon", "The platoon slept.") == Status::Ok);
   const Reply city{200, R"({"type":"standard","title":"London","extract":"London is the capital of England."})"};
   assert(wiki({city}, a, "London", "She left London.") == Status::Ok);
   assert(wiki({{404, "{}"}, {200, R"({"batchcomplete":true})"}}, a) == Status::NotFound);
