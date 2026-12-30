@@ -65,6 +65,7 @@
 #include "apps_local/bookorbit/BookOrbitHighlights.h"
 #include "apps_local/bookorbit/BookOrbitPending.h"
 #include "apps_local/bookorbit/BookOrbitStats.h"
+#include "apps_local/bookorbit/BookOrbitStatsPull.h"
 #include "apps_local/bookprep/OpenedBookPreparationActivity.h"
 #include "apps_local/power/FrontlightSchedule.h"
 #include "apps_local/readertext/BookSearchActivity.h"
@@ -1894,6 +1895,11 @@ bool EpubReaderActivity::runBookOrbitWakeSync(const bool readerInput) {
   {
     bookorbit::SyncConnection wifi;
     syncBookOrbit(callbacks, bookorbit::SyncTrigger::Wake, wifi);
+    const auto& account = bookorbit::Store::get();
+    if (!account.syncOnSleep && WiFi.status() == WL_CONNECTED && !callbacks.cancelled()) {
+      WifiPowerSaveGuard powerSave;
+      bookorbit::refreshReadingStats(account, callbacks.cancelled);
+    }
   }
   bookOrbitWakePending.store(false, std::memory_order_relaxed);
   if (progress.shown) requestUpdate();
@@ -1946,6 +1952,7 @@ bool EpubReaderActivity::syncBookOrbitBeforeSleep(const bookorbit::SyncCallbacks
   if (!wifi.wasTried()) wifi.connect(callbacks, *epub);
   if (WiFi.status() != WL_CONNECTED) return true;
   WifiPowerSaveGuard powerSave;
+  bookorbit::refreshReadingStats(account, callbacks.cancelled);
   bookorbit::syncReadingStats(account, callbacks.cancelled);
   if (!syncHighlights || callbacks.cancelled()) return true;
   const std::string document = KOReaderDocumentId::calculate(epub->getPath());

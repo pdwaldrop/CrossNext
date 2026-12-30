@@ -1,5 +1,6 @@
 #include <Logging.h>
 #include <Memory.h>
+#include <TrustedTime.h>
 
 #include "BookOrbit.h"
 #include "BookOrbitConnection.h"
@@ -11,6 +12,8 @@
 
 namespace bookorbit {
 namespace {
+
+constexpr uint32_t REFRESH_BUDGET_MS = 8000;
 
 std::unique_ptr<readingstats::Repository> openJournal() {
   auto journal = makeUniqueNoThrow<readingstats::Repository>();
@@ -38,11 +41,21 @@ UploadResult pullReadingStats(const Store& account, const std::function<bool()>&
   const auto journal = openJournal();
   if (!journal) return UploadResult::Failed;
   Connection connection(account, cancelled);
-  return pullReading(
+  const auto result = pullReading(
       *journal, connection.target,
       [&](const char* method, const std::string& path, const std::string& body, const JsonDocument& filter,
           JsonDocument& result) { return connection.fetch(method, path, body, filter, result); },
       cancelled);
+  if (result == UploadResult::Done) pullAgainAfter(connection.target.account, trustedtime::trustedNow(), PULL_INTERVAL);
+  return result;
+}
+
+void refreshReadingStats(const Store& account, const std::function<bool()>& cancelled) {
+  const auto now = trustedtime::trustedNow();
+  if (!account.pullsStats() || !pullDue(account.accountId(), now)) return;
+  pullAgainAfter(account.accountId(), now, PULL_RETRY);
+  const auto started = millis();
+  pullReadingStats(account, [&] { return cancelled() || millis() - started >= REFRESH_BUDGET_MS; });
 }
 
 UploadResult syncHighlights(const Store& account, ClippingStore& clippings, const std::string& documentHash,

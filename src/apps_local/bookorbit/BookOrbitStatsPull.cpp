@@ -1,6 +1,7 @@
 #include "BookOrbitStatsPull.h"
 
 #include <HalMemory.h>
+#include <HalStorage.h>
 #include <Logging.h>
 #include <Memory.h>
 
@@ -26,6 +27,12 @@ constexpr uint32_t MAX_BOOKS = 20000;
 constexpr uint32_t MAX_LOCAL_BOOKS = 4096;
 constexpr uint32_t MATCH_BATCH = 100;
 constexpr int32_t MIN_DAY_SECONDS = 60;
+constexpr char SCHEDULE[] = "/.crosspoint/bookorbit-pull.bin";
+
+struct Schedule {
+  uint64_t account;
+  int64_t next;
+};
 
 struct LocalBook {
   char document[33];
@@ -263,6 +270,25 @@ class Pull {
 UploadResult pullReading(readingstats::Repository& journal, const UploadTarget& target, const Fetch& fetch,
                          const std::function<bool()>& cancelled) {
   return Pull(journal, target, fetch, cancelled).run();
+}
+
+bool pullDue(uint64_t account, int64_t now) {
+  if (now <= 0) return false;
+  if (!Storage.exists(SCHEDULE)) return true;
+  HalFile file;
+  Schedule saved;
+  return !Storage.openFileForRead("ORBIT", SCHEDULE, file) ||
+         file.read(reinterpret_cast<uint8_t*>(&saved), sizeof(saved)) != static_cast<int>(sizeof(saved)) ||
+         saved.account != account || now >= saved.next || saved.next - now > PULL_INTERVAL;
+}
+
+void pullAgainAfter(uint64_t account, int64_t now, int64_t seconds) {
+  if (now <= 0) return;
+  const Schedule saved{account, now + seconds};
+  HalFile file;
+  if (!Storage.openFileForWrite("ORBIT", SCHEDULE, file) ||
+      file.write(reinterpret_cast<const uint8_t*>(&saved), sizeof(saved)) != sizeof(saved) || !file.close())
+    LOG_ERR("ORBIT", "Could not save the next statistics pull");
 }
 
 }  // namespace bookorbit

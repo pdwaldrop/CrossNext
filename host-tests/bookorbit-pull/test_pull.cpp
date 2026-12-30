@@ -312,6 +312,17 @@ void failuresKeepTheLastPull() {
   CHECK(!other.open(1));
 }
 
+void refreshesTwiceADay() {
+  reset();
+  const int64_t now = at(TODAY, 8);
+  CHECK(bookorbit::pullDue(1, now) && !bookorbit::pullDue(1, 0));
+  bookorbit::pullAgainAfter(1, now, bookorbit::PULL_RETRY);
+  CHECK(!bookorbit::pullDue(1, now + 3599) && bookorbit::pullDue(1, now + 3600) && bookorbit::pullDue(2, now));
+  bookorbit::pullAgainAfter(1, now, bookorbit::PULL_INTERVAL);
+  CHECK(!bookorbit::pullDue(1, now + 12 * 3600 - 1) && bookorbit::pullDue(1, now + 12 * 3600));
+  CHECK(bookorbit::pullDue(1, now - 86400));
+}
+
 }  // namespace
 
 int main() {
@@ -325,5 +336,6 @@ int main() {
   keepsDaysOlderThanTheWindow();
   pagesThroughLongShelves();
   failuresKeepTheLastPull();
-  std::puts("bookorbit-pull: 9 checks passed");
+  refreshesTwiceADay();
+  std::puts("bookorbit-pull: 10 checks passed");
 }
