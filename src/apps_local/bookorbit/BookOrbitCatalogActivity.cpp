@@ -20,8 +20,10 @@
 #include <cstring>
 #include <optional>
 #include <string_view>
+#include <utility>
 
 #include "BookOrbit.h"
+#include "BookOrbitConnection.h"
 #include "MappedInputManager.h"
 #include "apps_local/library/LibraryMenu.h"
 #include "apps_local/ui/CatalogHeader.h"
@@ -42,6 +44,41 @@ namespace fui = freeink::ui;
 namespace {
 constexpr size_t MAX_RESPONSE_BYTES = 128 * 1024;
 constexpr size_t MAX_LABEL_BYTES = 240;
+
+struct List {
+  StrId label;
+  const char* query;
+  const char* section;
+};
+constexpr List LISTS[] = {
+    {StrId::STR_PET_CONTINUE_READING, "sort=recently_read&readStatus=reading", nullptr},
+    {StrId::STR_BOOKORBIT_RECENTLY_ADDED, "sort=recently_added", nullptr},
+    {StrId::STR_PICROSS_NOT_STARTED, "sort=title&readStatus=unread", nullptr},
+    {StrId::STR_STATS_FINISHED, "sort=recently_read&readStatus=finished", nullptr},
+    {StrId::STR_LIBRARY_ALL, "sort=title", nullptr},
+    {StrId::STR_BOOKORBIT_AUTHORS, nullptr, "authors"},
+    {StrId::STR_LIBRARY_SERIES, nullptr, "series"},
+    {StrId::STR_BOOKORBIT_LIBRARIES, nullptr, "libraries"},
+    {StrId::STR_COLLECTIONS, nullptr, "collections"},
+    {StrId::STR_BOOKORBIT_SMART_SCOPES, nullptr, "smart-scopes"},
+};
+constexpr int ALL_BOOKS = 4;
+
+struct Status {
+  const char* value;
+  StrId label;
+};
+constexpr Status STATUSES[] = {
+    {"unread", StrId::STR_PICROSS_NOT_STARTED},   {"want_to_read", StrId::STR_BOOKORBIT_WANT_TO_READ},
+    {"reading", StrId::STR_BOOKORBIT_IN_READING}, {"on_hold", StrId::STR_BOOKORBIT_ON_HOLD},
+    {"read", StrId::STR_STATS_FINISHED},          {"abandoned", StrId::STR_BOOKORBIT_ABANDONED},
+};
+
+const char* statusLabel(std::string_view status) {
+  for (size_t n = 1; n < std::size(STATUSES); ++n)
+    if (status == STATUSES[n].value) return I18N.get(STATUSES[n].label);
+  return nullptr;
+}
 
 class CatalogAllocator final : public ArduinoJson::Allocator {
  public:
@@ -243,16 +280,96 @@ bool BookOrbitCatalogActivity::fetchJson(const std::string& url, const JsonDocum
 }
 
 void BookOrbitCatalogActivity::startBrowse() {
+  if (level == Level::Lists)
+    showLists();
+  else if (level == Level::Shelves)
+    fetchShelves();
+  else
+    fetchBooks();
+}
+
+void BookOrbitCatalogActivity::showLists() {
+  {
+    RenderLock lock(*this);
+    query.clear();
+    page = 1;
+    hasNextPage = false;
+    selectedBookRow = -1;
+    rowCount = 0;
+    for (const auto& entry : LISTS) {
+      rows[rowCount] = {.label = I18N.get(entry.label), .icon = listIconFor(UIIcon::Library, 32)};
+      rows[rowCount].actionValue = static_cast<int16_t>(rowCount);
+      ++rowCount;
+    }
+    nav.reset();
+    nav.requestSelection(list);
+    state = State::BROWSING;
+  }
+  requestUpdate();
+}
+
+void BookOrbitCatalogActivity::openBooks(std::string booksQuery, const Level from) {
+  listQuery = std::move(booksQuery);
+  query.clear();
+  if (from == Level::Shelves) shelfPage = page;
+  parent = from;
+  level = Level::Books;
+  page = 1;
+  fetchBooks();
+}
+
+void BookOrbitCatalogActivity::fetchShelves() {
   closeRouting();
   beginLoading();
+  CatalogAllocator allocator;
+  JsonDocument filter, data(&allocator);
+  filter["items"][0]["title"] = true;
+  filter["items"][0]["booksHref"] = true;
+  filter["total"] = true;
+  if (!fetchJson(apiUrl + "/sections/" + LISTS[list].section + "?size=" + std::to_string(PAGE_SIZE) +
+                     "&page=" + std::to_string(page),
+                 filter, data))
+    return;
+  const auto items = data["items"].as<JsonArrayConst>();
+  if (items.isNull()) {
+    fail(StrId::STR_PARSE_FEED_FAILED);
+    return;
+  }
+  // Only authors and series arrive in pages. The other lists always arrive whole.
+  const bool paged = data["total"].is<int>();
+  const int total = paged ? data["total"].as<int>() : static_cast<int>(items.size());
+  int skip = paged ? 0 : (page - 1) * PAGE_SIZE;
+  {
+    RenderLock lock(*this);
+    beginRows();
+    int count = 0;
+    for (JsonObjectConst item : items) {
+      if (skip-- > 0) continue;
+      if (count == PAGE_SIZE) break;
+      const std::string_view href(item["booksHref"] | "");
+      const auto start = href.find('?');
+      if (start == std::string_view::npos) continue;
+      auto& shelf = books[count++];
+      shelf = {.title = catalogLabel(item["title"] | ""), .query = std::string(href.substr(start + 1))};
+      rows[rowCount++] = {.label = shelf.title.c_str(), .icon = listIconFor(UIIcon::Folder, 32)};
+    }
+    finishRows(total);
+  }
+  requestUpdate();
+}
 
-  std::string url = apiUrl + "/books?format=epub&size=" + std::to_string(PAGE_SIZE) + "&page=" + std::to_string(page);
+void BookOrbitCatalogActivity::fetchBooks() {
+  closeRouting();
+  beginLoading();
+  std::string url = apiUrl + "/books?" + listQuery + "&format=epub&size=" + std::to_string(PAGE_SIZE) +
+                    "&page=" + std::to_string(page);
   if (!query.empty()) url += "&q=" + pluginhttp::urlEncodeQuery(query);
   CatalogAllocator allocator;
   JsonDocument filter, data(&allocator);
   filter["items"][0]["id"] = true;
   filter["items"][0]["title"] = true;
   filter["items"][0]["authors"][0] = true;
+  filter["items"][0]["readStatus"] = true;
   filter["total"] = true;
   if (!fetchJson(url, filter, data)) return;
   if (!data["items"].is<JsonArrayConst>() || !data["total"].is<int64_t>()) {
@@ -262,9 +379,7 @@ void BookOrbitCatalogActivity::startBrowse() {
 
   {
     RenderLock lock(*this);
-    rowCount = 0;
-    selectedBookRow = -1;
-    if (page > 1) rows[rowCount++] = {.label = tr(STR_PREV_PAGE)};
+    beginRows();
     int bookCount = 0;
     for (JsonObjectConst item : data["items"].as<JsonArrayConst>()) {
       if (bookCount == PAGE_SIZE) break;
@@ -272,19 +387,39 @@ void BookOrbitCatalogActivity::startBrowse() {
       const char* title = item["title"] | "";
       if (id <= 0 || !*title) continue;
       auto& book = books[bookCount++];
-      book = {id, catalogLabel(title), catalogLabel(item["authors"][0] | ""), {}, 0};
-      rows[rowCount++] = {.label = book.title.c_str(), .icon = listIconFor(UIIcon::Book, 32)};
+      book = {.id = id,
+              .title = catalogLabel(title),
+              .author = catalogLabel(item["authors"][0] | ""),
+              .status = item["readStatus"] | ""};
+      rows[rowCount++] = {
+          .label = book.title.c_str(), .subtitle = statusLabel(book.status), .icon = listIconFor(UIIcon::Book, 32)};
     }
-    hasNextPage = static_cast<int64_t>(page) * PAGE_SIZE < data["total"].as<int64_t>();
-    if (hasNextPage) rows[rowCount++] = {.label = tr(STR_NEXT_PAGE)};
-    for (int i = 0; i < rowCount; ++i) rows[i].actionValue = i;
-    nav.reset();
-    state = State::BROWSING;
+    finishRows(data["total"].as<int64_t>());
   }
   requestUpdate();
 }
 
+void BookOrbitCatalogActivity::beginRows() {
+  rowCount = 0;
+  selectedBookRow = -1;
+  if (page > 1) rows[rowCount++] = {.label = tr(STR_PREV_PAGE)};
+}
+
+void BookOrbitCatalogActivity::finishRows(const int64_t total) {
+  hasNextPage = static_cast<int64_t>(page) * PAGE_SIZE < total;
+  if (hasNextPage) rows[rowCount++] = {.label = tr(STR_NEXT_PAGE)};
+  for (int i = 0; i < rowCount; ++i) rows[i].actionValue = i;
+  nav.reset();
+  state = State::BROWSING;
+}
+
 void BookOrbitCatalogActivity::performSearch(const std::string& text) {
+  if (level == Level::Lists) {
+    list = ALL_BOOKS;
+    listQuery = LISTS[ALL_BOOKS].query;
+    parent = Level::Lists;
+    level = Level::Books;
+  }
   query = text;
   page = 1;
   startBrowse();
@@ -292,15 +427,125 @@ void BookOrbitCatalogActivity::performSearch(const std::string& text) {
 
 void BookOrbitCatalogActivity::activateIndex(const int index) {
   app.clearTapFlash();
-  const bool hasPrevious = page > 1;
-  const bool previous = hasPrevious && index == 0;
+  if (level == Level::Lists) {
+    list = index;
+    if (LISTS[index].section) {
+      level = Level::Shelves;
+      page = 1;
+      fetchShelves();
+    } else {
+      openBooks(LISTS[index].query, Level::Lists);
+    }
+    return;
+  }
+  const bool previous = page > 1 && index == 0;
   if (previous || (hasNextPage && index == rowCount - 1)) {
     page += previous ? -1 : 1;
     startBrowse();
     return;
   }
+  if (level == Level::Shelves) {
+    openBooks(bookAt(index).query, Level::Shelves);
+    return;
+  }
   selectedBookRow = index;
-  auto& book = bookAt(index);
+  showBookMenu();
+}
+
+void BookOrbitCatalogActivity::showBookMenu() {
+  const auto& book = bookAt(selectedBookRow);
+  const char* const options[] = {tr(STR_BOOKORBIT_GET_BOOK), tr(STR_BOOKORBIT_READ_STATUS), tr(STR_BOOKORBIT_RATING)};
+  popup.show(book.title.c_str(), options, 3, 0, [this](int option) {
+    choice = option == 0 ? Choice::Open : option == 1 ? Choice::Status : Choice::Rating;
+  });
+  requestUpdate();
+}
+
+void BookOrbitCatalogActivity::applyChoice() {
+  const auto selected = std::exchange(choice, Choice::None);
+  auto& book = bookAt(selectedBookRow);
+  switch (selected) {
+    case Choice::None:
+      return;
+    case Choice::Open:
+      openBook(book);
+      return;
+    case Choice::Status: {
+      const char* labels[std::size(STATUSES)];
+      int current = -1;
+      for (size_t n = 0; n < std::size(STATUSES); ++n) {
+        labels[n] = I18N.get(STATUSES[n].label);
+        if (book.status == STATUSES[n].value) current = static_cast<int>(n);
+      }
+      popup.show(tr(STR_BOOKORBIT_READ_STATUS), labels, std::size(STATUSES), current, [this](int option) {
+        chosen = option;
+        choice = Choice::SetStatus;
+      });
+      break;
+    }
+    case Choice::Rating: {
+      closeRouting();
+      beginLoading();
+      CatalogAllocator allocator;
+      JsonDocument filter, data(&allocator);
+      filter["rating"] = true;
+      if (!fetchJson(apiUrl + "/books/" + std::to_string(book.id), filter, data)) return;
+      const char* const labels[] = {tr(STR_BOOKORBIT_NO_RATING), "1 / 5", "2 / 5", "3 / 5", "4 / 5", "5 / 5"};
+      state = State::BROWSING;
+      popup.show(tr(STR_BOOKORBIT_RATING), labels, std::size(labels),
+                 std::clamp(static_cast<int>((data["rating"] | 0.0f) + 0.5f), 0, 5), [this](int option) {
+                   chosen = option;
+                   choice = Choice::SetRating;
+                 });
+      break;
+    }
+    case Choice::SetStatus: {
+      const auto& status = STATUSES[chosen];
+      if (!update("read-status", std::string(R"({"status":")") + status.value + "\"}")) return;
+      RenderLock lock(*this);
+      book.status = status.value;
+      if (book.downloadedPath.empty()) rows[selectedBookRow].subtitle = statusLabel(book.status);
+      break;
+    }
+    case Choice::SetRating:
+      if (!update("rating", chosen ? R"({"rating":)" + std::to_string(chosen) + "}" : R"({"rating":null})")) return;
+      break;
+  }
+  requestUpdate();
+}
+
+bool BookOrbitCatalogActivity::update(const char* setting, const std::string& body) {
+  closeRouting();
+  beginLoading();
+  const std::function<bool()> keepGoing;
+  Connection connection(Store::get(), keepGoing);
+  JsonDocument filter, result;
+  filter.set(false);
+  const int status =
+      connection.fetch("PUT", "/plugin/catalog/books/" + std::to_string(bookAt(selectedBookRow).id) + '/' + setting,
+                       body, filter, result);
+  if (status < 200 || status >= 300) {
+    fail(status == 401 || status == 403 ? StrId::STR_AUTH_FAILED : StrId::STR_BOOKORBIT_CHANGE_FAILED);
+    return false;
+  }
+  state = State::BROWSING;
+  return true;
+}
+
+bool BookOrbitCatalogActivity::handleCustomInput() {
+  if (popup.handleInput(mappedInput, [this] { requestUpdate(); })) {
+    if (choice != Choice::None) applyChoice();
+    return true;
+  }
+  return CatalogActivity::handleCustomInput();
+}
+
+void BookOrbitCatalogActivity::render(RenderLock&& lock) {
+  if (popup.processRender(renderer, mappedInput)) return;
+  CatalogActivity::render(std::move(lock));
+}
+
+void BookOrbitCatalogActivity::openBook(Book& book) {
   if (!book.downloadedPath.empty() && book.downloadedRevision == Storage.resourceRevision() &&
       isPresentEpub(book.downloadedPath)) {
     showDownloaded(book.downloadedPath);
@@ -309,7 +554,7 @@ void BookOrbitCatalogActivity::activateIndex(const int index) {
   if (!book.downloadedPath.empty()) {
     RenderLock lock(*this);
     book.downloadedPath.clear();
-    rows[index].subtitle = nullptr;
+    rows[selectedBookRow].subtitle = statusLabel(book.status);
   }
   downloadBook(book);
 }
@@ -496,12 +741,19 @@ void BookOrbitCatalogActivity::downloadFinished(bool) {
 }
 
 void BookOrbitCatalogActivity::onBackButton() {
-  if (state != State::DONE) {
+  if (state == State::DONE) {
+    state = State::BROWSING;
+    requestUpdate();
+    return;
+  }
+  if (level == Level::Lists) {
     CatalogActivity::onBackButton();
     return;
   }
-  state = State::BROWSING;
-  requestUpdate();
+  const bool toShelves = state == State::BROWSING && level == Level::Books && parent == Level::Shelves;
+  level = toShelves ? Level::Shelves : Level::Lists;
+  if (toShelves) page = shelfPage;
+  startBrowse();
 }
 
 bool BookOrbitCatalogActivity::handleButtons() {
