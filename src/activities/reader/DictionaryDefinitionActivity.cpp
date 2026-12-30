@@ -117,13 +117,13 @@ void DictionaryDefinitionActivity::offerVocabulary(std::unique_ptr<vocabulary::C
 }
 
 void DictionaryDefinitionActivity::showOverPage(std::unique_ptr<Page> page, int font, int x, int y,
-                                                freeink::ui::Rect word) {
+                                                std::vector<freeink::ui::Rect> selected) {
   readingPage = std::move(page);
   readingFont = font;
   readingX = x;
   readingY = y;
   readingOrientation = renderer.getOrientation();
-  selectedWord = word;
+  selectedLines = std::move(selected);
 }
 
 void DictionaryDefinitionActivity::onEnter() {
@@ -213,8 +213,13 @@ DictionaryDefinitionActivity::BodyArea DictionaryDefinitionActivity::bodyArea() 
 }
 
 dictionaryui::Layout DictionaryDefinitionActivity::screenLayout() const {
-  return readingPage ? dictionaryui::overlayLayout(uiTarget.deviceContext(), selectedWord)
-                     : dictionaryui::layout(uiTarget.deviceContext(), lookupDictionary != nullptr);
+  if (!readingPage) return dictionaryui::layout(uiTarget.deviceContext(), lookupDictionary != nullptr);
+  freeink::ui::Rect selected{};
+  if (!selectedLines.empty()) {
+    selected = selectedLines.front();
+    selected.height = static_cast<int16_t>(selectedLines.back().bottom() - selected.y);
+  }
+  return dictionaryui::overlayLayout(uiTarget.deviceContext(), selected);
 }
 
 // Styled path: lay the HTML definition out through the EPUB chapter parser
@@ -351,15 +356,6 @@ void DictionaryDefinitionActivity::wrapText() {
 
   // Trim trailing blank lines so the last page is not empty padding.
   while (!lines.empty() && lines.back().len == 0) lines.pop_back();
-
-  // Keep the source credit on a page with text.
-  if (const int count = static_cast<int>(lines.size());
-      view == View::Online && linesPerPage > 2 && count > linesPerPage && lines[count - 2].len == 0) {
-    if (count % linesPerPage == 1)
-      lines.erase(lines.end() - 2);
-    else if (count % linesPerPage == 2)
-      lines.insert(lines.end() - 3, Line{lines[count - 3].start, 0});
-  }
 
   totalPages = std::max(1, (static_cast<int>(lines.size()) + linesPerPage - 1) / linesPerPage);
   currentPage = 0;
@@ -512,8 +508,7 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
   scope.endScanAndPrewarm();
   if (readingPage) {
     readingPage->render(renderer, readingFont, readingX, readingY);
-    if (selectedWord.width > 0)
-      renderer.drawRect(selectedWord.x - 1, selectedWord.y, selectedWord.width + 2, selectedWord.height);
+    for (const auto& line : selectedLines) renderer.drawRect(line.x - 1, line.y, line.width + 2, line.height);
     renderUi();
     const auto clip = renderer.getClipRect();
     renderer.setClipRect(body.x, body.y, body.width, body.height);
@@ -557,7 +552,10 @@ void DictionaryDefinitionActivity::noticeScreen(UiScreen& screen, void* p) {
   model.pages = self.totalPages;
   model.lookup = self.lookupDictionary != nullptr;
   model.saveLabel = self.saveLabel();
+  if (self.view == View::Online)
+    model.source = self.onlineSource == dictionaryui::Explain ? "Gemini" : tr(STR_WIKIPEDIA);
   if (self.mappedInput.hasTouch()) {
+    model.onlineSource = self.onlineSource;
     model.wikipediaLabel = self.canUseWikipedia() ? tr(STR_WIKIPEDIA) : nullptr;
     model.explainLabel = self.canExplain() ? tr(STR_EXPLAIN) : nullptr;
   }
@@ -580,7 +578,16 @@ void DictionaryDefinitionActivity::offerOnline(std::string text, const bool defi
   selection = std::move(text);
   position = std::move(reached);
   hasDefinition = defined;
-  if (!defined) view = View::Missing;
+  if (defined) return;
+  view = View::Missing;
+  if (definition.empty()) {
+    definition = tr(STR_DICT_NOT_IN_DICTIONARY);
+    if (canUseWikipedia() || canExplain())
+      definition.append(" ").append(!canExplain()       ? tr(STR_DICT_TRY_WIKIPEDIA)
+                                    : canUseWikipedia() ? tr(STR_DICT_TRY_ONLINE)
+                                                        : tr(STR_DICT_TRY_EXPLAIN));
+  }
+  missingText = definition;
 }
 
 bool DictionaryDefinitionActivity::canUseWikipedia() const {
@@ -670,7 +677,7 @@ void DictionaryDefinitionActivity::lookUpOnline(const bool explain) {
   view = View::Online;
   headword = std::move(answer.title);
   definition = std::move(answer.text);
-  if (!noArticle) definition += explain ? "\n\nGemini" : "\n\nWikipedia";
+  onlineSource = explain ? dictionaryui::Explain : dictionaryui::Wikipedia;
   htmlDefinition = false;
   noticeBrief = false;
   prepareDefinition();
@@ -678,10 +685,21 @@ void DictionaryDefinitionActivity::lookUpOnline(const bool explain) {
 }
 
 void DictionaryDefinitionActivity::goBack() {
-  if (historyDepth)
+  if (historyDepth || (!hasDefinition && view != View::Missing))
     navigation = Navigation::Back;
   else
     finish();
+}
+
+void DictionaryDefinitionActivity::showMissing() {
+  RenderLock lock;
+  view = View::Missing;
+  headword = selection;
+  definition = missingText;
+  htmlDefinition = false;
+  prepareDefinition();
+  resetUi();
+  requestUpdate();
 }
 
 void DictionaryDefinitionActivity::showLookupMessage(const StrId message) {
@@ -759,6 +777,10 @@ std::string DictionaryDefinitionActivity::wordAt(const int x, const int y) const
 void DictionaryDefinitionActivity::navigateDefinition() {
   const bool back = navigation == Navigation::Back;
   navigation = Navigation::None;
+  if (back && historyDepth == 0 && !hasDefinition) {
+    showMissing();
+    return;
+  }
   if (!lookupDictionary || (back && historyDepth == 0)) return;
   const bool push = !back && (view == View::Definition || view == View::Recursed);
   if (push && historyDepth == history.size()) {

@@ -595,6 +595,10 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
         if (!fits) source.reset();
       } else
         LOG_ERR("WORDS", "OOM: source context %u bytes", unsigned(sizeof(vocabulary::Context)));
+      std::vector<freeink::ui::Rect> selectedLines;
+      selectedLines.reserve(clipping.lookupLines.size());
+      for (const auto& line : clipping.lookupLines)
+        selectedLines.push_back(freeink::ui::makeRect(line.x, line.y, line.width, line.height));
       auto lookup = makeUniqueNoThrow<DictionaryWordSelectActivity>(
           renderer, mappedInput, std::move(page), left + SETTINGS.screenMargin,
           top + SETTINGS.screenMargin + UITheme::getReaderTopBarHeight(), clipping.text, std::move(source),
@@ -603,7 +607,7 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
                                     clipping.action == ClippingResult::Action::Translate
                                         ? SETTINGS.translationDictionaryName
                                         : SETTINGS.dictionaryName),
-          freeink::ui::makeRect(clipping.lookupX, clipping.lookupY, clipping.lookupWidth, clipping.lookupHeight));
+          std::move(selectedLines));
       if (!lookup) {
         LOG_ERR("CLIP", "OOM: dictionary lookup activity");
         requestUpdate();

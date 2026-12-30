@@ -6,6 +6,7 @@
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 struct WifiResult {
   bool connected = false;
@@ -52,7 +53,10 @@ struct ClippingResult {
   uint16_t startWordIndex = 0;
   uint16_t endWordIndex = 0;
   uint16_t wordCount = 0;
-  int16_t lookupX = 0, lookupY = 0, lookupWidth = 0, lookupHeight = 0;
+  struct LookupLine {
+    int16_t x, y, width, height;
+  };
+  std::vector<LookupLine> lookupLines;
   uint32_t startOffset = UINT32_MAX;
   uint32_t endOffset = UINT32_MAX;
 };

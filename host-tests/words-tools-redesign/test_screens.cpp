@@ -417,6 +417,23 @@ int main(int argc, char** argv) {
         CHECK(c.has(dictionaryui::Online, dictionaryui::Explain) == bool(online & 2));
         save(c, "dictionary-overlay", online);
       }
+      for (const auto source : {dictionaryui::Wikipedia, dictionaryui::Explain}) {
+        Canvas c(w, h);
+        dictionaryui::Model model;
+        dictionaryui::Work work;
+        model.word = source ? "Red tape" : "Dorian Gray";
+        model.source = source ? "Gemini" : tr(STR_WIKIPEDIA);
+        model.onlineSource = source;
+        model.wikipediaLabel = tr(STR_WIKIPEDIA);
+        model.explainLabel = tr(STR_EXPLAIN);
+        const auto area = dictionaryui::overlayLayout(c.device, fui::makeRect(120, 150, 80, 24));
+        dictionaryui::buildOverlay(c.screen, area, model, work);
+        CHECK(c.has(dictionaryui::Close) && !c.has(dictionaryui::Previous) && !c.has(dictionaryui::Next));
+        CHECK(c.has(dictionaryui::Back, source) && !c.has(dictionaryui::Online, source));
+        CHECK(c.has(dictionaryui::Online, source ? dictionaryui::Wikipedia : dictionaryui::Explain));
+        for (const auto& label : c.target.labels) CHECK(label.box.right() <= area.panel.right());
+        save(c, "dictionary-overlay-source", source);
+      }
       for (auto kind : {toolsui::Kind::Clock, toolsui::Kind::Calendar, toolsui::Kind::Counter}) {
         for (int variant = 0; variant < 3; ++variant) {
           Canvas c(w, h);

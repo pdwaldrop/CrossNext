@@ -48,7 +48,7 @@ class DictionaryDefinitionActivity final : public Activity, protected UiAppHost 
   }
   bool handleReaderTextSettingsGesture() override { return handleHomeGesture(); }
   void offerVocabulary(std::unique_ptr<vocabulary::Context>, const char* dictionary, const char* language);
-  void showOverPage(std::unique_ptr<Page>, int font, int x, int y, freeink::ui::Rect word);
+  void showOverPage(std::unique_ptr<Page>, int font, int x, int y, std::vector<freeink::ui::Rect> selected);
 
  private:
   // One wrapped display line: a byte span of `definition`. Wrapping keeps
@@ -78,6 +78,7 @@ class DictionaryDefinitionActivity final : public Activity, protected UiAppHost 
   std::string wordAt(int x, int y) const;
   void navigateDefinition();
   void goBack();
+  void showMissing();
   void showLookupMessage(StrId message);
 
   void lookUpOnline(bool explain);
@@ -100,6 +101,8 @@ class DictionaryDefinitionActivity final : public Activity, protected UiAppHost 
   enum class View : uint8_t { Definition, Missing, Online, Recursed };
   View view = View::Definition;
   bool hasDefinition = true;
+  dictionaryui::OnlineSource onlineSource = dictionaryui::Wikipedia;
+  std::string missingText;
   std::string selection;
   onlinelookup::ReadingPosition position;
   bookorbit::SyncConnection wifi;
@@ -116,7 +119,7 @@ class DictionaryDefinitionActivity final : public Activity, protected UiAppHost 
   std::unique_ptr<Page> readingPage;
   int readingFont = 0, readingX = 0, readingY = 0;
   GfxRenderer::Orientation readingOrientation{};
-  freeink::ui::Rect selectedWord{};
+  std::vector<freeink::ui::Rect> selectedLines;
   bool htmlDefinition;
   // Styled path: reader-identical Pages laid out from the HTML definition.
   // Empty means the plain-text span path below is active.

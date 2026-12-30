@@ -81,7 +81,7 @@ void DictionaryWordSelectActivity::performLookup() {
   };
   if (!found) {
     headword = lookupText;
-    definition = I18N.get(failure());
+    if (const auto message = failure(); message != StrId::STR_DICT_NOT_FOUND) definition = I18N.get(message);
   }
   char preview[300];
   vocabulary::copy(preview, sizeof(preview), definition.c_str());
@@ -112,7 +112,7 @@ void DictionaryWordSelectActivity::performLookup() {
   {
     RenderLock lock;
     popup = Popup::None;
-    activity->showOverPage(std::move(page), fontId, marginLeft, marginTop, selection);
+    activity->showOverPage(std::move(page), fontId, marginLeft, marginTop, std::move(selection));
   }
   if (ok) activity->enableLookup(dict, lookupText);
   activity->offerOnline(lookupText, found, std::move(position));

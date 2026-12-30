@@ -4,6 +4,8 @@
 #include <I18n.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <cstring>
 
 #include "../ui/PageIndicator.h"
 #include "WordHeading.h"
@@ -48,6 +50,8 @@ struct Model {
   const char* saveLabel = nullptr;
   const char* wikipediaLabel = nullptr;
   const char* explainLabel = nullptr;
+  const char* source = nullptr;
+  OnlineSource onlineSource = Wikipedia;
   int page = 1, pages = 1;
   bool lookup = false;
   bool rounded = false;
@@ -94,24 +98,39 @@ void buildOverlay(Screen& screen, const Layout& area, const Model& model, Work& 
   heading.font = pixelui::kBody;
   heading.color = textColor;
   heading.maxLines = 1;
-  target.text(
-      fui::makeRect(area.body.x, area.header.y, std::max(0, titleRight - area.body.x - titleGap), area.header.height),
-      work.title, heading);
+  int titleWidth = std::max(0, titleRight - area.body.x - titleGap);
+  if (model.source) {
+    constexpr int dot = 4, dotSpace = 20;
+    fui::TextStyle small;
+    small.font = pixelui::kSmall;
+    const int sourceWidth = target.measureText(pixelui::kSmall, model.source, small).width + 2;
+    const int wanted = target.measureText(pixelui::kBody, work.title, heading).width + 1;
+    titleWidth = std::clamp(wanted, 0, std::max(0, titleRight - area.body.x - sourceWidth - dotSpace));
+    const int x = area.body.x + titleWidth;
+    target.fill(fui::makeRect(x + (dotSpace - dot) / 2, cy - dot / 2, dot, dot), ink);
+    pixelui::text(target,
+                  fui::makeRect(x + dotSpace, area.header.y, sourceWidth, area.header.height).inset({0, 2, 0, 0}),
+                  model.source, pixelui::kSmall, textColor, fui::TextAlign::Left);
+  }
+  target.text(fui::makeRect(area.body.x, area.header.y, titleWidth, area.header.height), work.title, heading);
   constexpr int pagerWidth = 160, buttonHeight = 34;
   const int buttonWidth = std::min(140, (area.footer.width - pagerWidth) / 2 - 8);
   const int buttonY = area.footer.y + (area.footer.height - buttonHeight) / 2;
   const auto online = [&](const int x, const char* label, const OnlineSource source) {
     if (!label) return;
+    const bool shown = model.source && source == model.onlineSource;
+    if (shown) label = tr(STR_DICTIONARY);
     const auto button = fui::makeRect(x, buttonY, buttonWidth, buttonHeight);
     lightui::outline(target, button, black, pixelui::kBorder);
     pixelui::text(target, button, label, pixelui::kSmall, fui::Color::Black, fui::TextAlign::Center);
-    screen.frame().hit(button, Online, source, fui::InputTouch);
+    screen.frame().hit(button, shown ? Back : Online, source, fui::InputTouch);
   };
   online(area.footer.x, model.wikipediaLabel, Wikipedia);
   online(area.footer.right() - buttonWidth, model.explainLabel, Explain);
   const auto pager = fui::makeRect(area.footer.x + (area.footer.width - pagerWidth) / 2, area.footer.y, pagerWidth,
                                    area.footer.height);
-  pageui::build(screen, pager, model.page, model.pages, Previous, 0, Next, 0, pixelui::kSmall, buttonHeight);
+  if (model.pages > 1)
+    pageui::build(screen, pager, model.page, model.pages, Previous, 0, Next, 0, pixelui::kSmall, buttonHeight);
 }
 template <typename Screen>
 void build(Screen& screen, const Model& model, Work& work) {
@@ -119,6 +138,8 @@ void build(Screen& screen, const Model& model, Work& work) {
   auto& header = work.header;
   header = {};
   copyWordHeading(work.title, sizeof(work.title), model.word);
+  if (const size_t length = std::strlen(work.title); model.source)
+    std::snprintf(work.title + length, sizeof(work.title) - length, " \u00B7 %s", model.source);
   header.title = work.title;
   header.titleCase = pixelui::LabelCase::Verbatim;
   header.back = true;
@@ -146,6 +167,6 @@ void build(Screen& screen, const Model& model, Work& work) {
     pixelui::text(screen.target(), fui::makeRect(area.body.x, area.footer.y - 32, area.body.width, 28),
                   tr(STR_DICT_RECURSIVE_HINT), pixelui::kSmall, fui::Color::Black, fui::TextAlign::Center);
   }
-  pageui::build(screen, area.footer, model.page, model.pages, Previous, 0, Next, 0);
+  if (model.pages > 1) pageui::build(screen, area.footer, model.page, model.pages, Previous, 0, Next, 0);
 }
 }  // namespace dictionaryui

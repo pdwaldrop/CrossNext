@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "activities/Activity.h"
 #include "apps_local/lookup/OnlineLookup.h"
@@ -24,7 +25,7 @@ class DictionaryWordSelectActivity final : public Activity {
                                         std::string lookupText = {}, std::unique_ptr<vocabulary::Context> source = {},
                                         std::string sourceLanguage = {}, bool captureRequested = false,
                                         bool translate = false, const char* dictionary = nullptr,
-                                        freeink::ui::Rect selection = {})
+                                        std::vector<freeink::ui::Rect> selection = {})
       : Activity("DictionaryWordSelect", renderer, mappedInput),
         page(std::move(page)),
         marginLeft(marginLeft),
@@ -35,7 +36,7 @@ class DictionaryWordSelectActivity final : public Activity {
         captureRequested(captureRequested),
         translate(translate),
         dictionaryOverride(dictionary != nullptr),
-        selection(selection) {
+        selection(std::move(selection)) {
     if (dictionary) std::snprintf(dictionaryName, sizeof(dictionaryName), "%s", dictionary);
   }
 
@@ -61,7 +62,7 @@ class DictionaryWordSelectActivity final : public Activity {
   const bool captureRequested;
   const bool translate;
   const bool dictionaryOverride;
-  const freeink::ui::Rect selection;
+  std::vector<freeink::ui::Rect> selection;
   char dictionaryName[32]{};
   bool lookupPending = false;
   Dictionary dict;

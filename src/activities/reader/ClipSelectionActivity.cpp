@@ -430,18 +430,17 @@ void ClipSelectionActivity::confirmSelection(const ClippingResult::Action action
   }
   result.startPageOffset = words[first].pageOffset;
   if ((action == ClippingResult::Action::Lookup || action == ClippingResult::Action::Translate)) {
-    auto anchor = lookupRect(words[first]);
-    for (int i = first + 1; i <= last && words[i].pageOffset == words[first].pageOffset && words[i].y == words[first].y;
-         ++i) {
-      const auto next = lookupRect(words[i]);
-      const int right = std::max(anchor.x + anchor.width, next.x + next.width);
-      anchor.x = std::min(anchor.x, next.x);
-      anchor.width = right - anchor.x;
+    for (int i = first; i <= last && words[i].pageOffset == words[first].pageOffset; ++i) {
+      const auto word = lookupRect(words[i]);
+      if (i == first || words[i].y != words[i - 1].y) {
+        result.lookupLines.push_back({int16_t(word.x), int16_t(word.y), int16_t(word.width), int16_t(word.height)});
+        continue;
+      }
+      auto& line = result.lookupLines.back();
+      const int left = std::min<int>(line.x, word.x);
+      line.width = int16_t(std::max(line.x + line.width, word.x + word.width) - left);
+      line.x = int16_t(left);
     }
-    result.lookupX = anchor.x;
-    result.lookupY = anchor.y;
-    result.lookupWidth = anchor.width;
-    result.lookupHeight = anchor.height;
     const auto span = wordedges::trim(result.text.c_str());
     result.text.resize(span.end);
     result.text.erase(0, span.first);

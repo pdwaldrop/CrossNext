@@ -74,9 +74,9 @@ Definitions and translations opened from the reader appear over the book page. T
 
 ### Wikipedia and Explain
 
-Both buttons use a saved Wi-Fi network, connect only when pressed, and turn Wi-Fi off when the panel closes. **Back** or a tap cancels a request. On button-only devices, press **Confirm** in the panel to choose them.
+Both buttons use a saved Wi-Fi network, connect only when pressed, and turn Wi-Fi off when the panel closes. The title bar names the source, and its button changes to **Dictionary**, which returns to the dictionary result. **Back** or a tap cancels a request. On button-only devices, press **Confirm** in the panel to choose them.
 
-- **Wikipedia** shows the introduction of the matching article in the interface language. It appears for selections of up to 100 bytes and needs no account. If the only match is the article about the book you are reading, the panel says so instead of showing it. It also says so when nothing clearly matches, which is common for a first name or surname on its own.
+- **Wikipedia** shows the introduction of the matching article in the interface language. It appears for selections of up to 100 bytes and needs no account. If the only match is the article about the book you are reading, the panel says so instead of showing it. It also says so when nothing clearly matches, which is common for a first name or surname on its own, or for an ordinary word that is also the name of a game, band or town.
 - **Explain** asks Google Gemini what the selection means in its sentence, and translates it first if it is in another language. It appears after a key is saved in **Settings → Reading → AI Explain**. It takes the story so far into account and is told not to reveal anything later than your position. The selection, its sentence, up to 1,200 bytes of the text just before it, the book title, author, chapter and your position in the book are sent to Google. Answers can be wrong.
 
 Create a key in Google AI Studio. To paste it, open **File Transfer** on the reader, then the **Settings** page in a browser, and fill in **AI Explain**. The key is stored obfuscated on the SD card. **Model** defaults to `gemini-flash-lite-latest`.
