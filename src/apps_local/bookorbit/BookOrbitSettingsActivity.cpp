@@ -262,6 +262,11 @@ void stepDirection(bool& send, bool& receive) {
   send = !receive;
   receive = both;
 }
+
+void stepAutomaticSync(bool& sleep, bool& wake) {
+  if (sleep) wake = !wake;
+  sleep = !sleep;
+}
 }  // namespace
 
 SettingsActivity::SettingsActivity(GfxRenderer& renderer, MappedInputManager& input)
@@ -273,15 +278,14 @@ SettingsActivity::SettingsActivity(GfxRenderer& renderer, MappedInputManager& in
                                      StrId::STR_BOOKORBIT_BROWSE,
                                      StrId::STR_OPDS_DOWNLOAD_FOLDER,
                                      StrId::STR_SYNC_BEHAVIOR,
-                                     StrId::STR_BOOKORBIT_SYNC_SLEEP,
-                                     StrId::STR_BOOKORBIT_SYNC_WAKE,
+                                     StrId::STR_BOOKORBIT_AUTO_SYNC,
                                      StrId::STR_BOOKORBIT_SYNC_STATS,
                                      StrId::STR_BOOKORBIT_SYNC_HIGHLIGHTS,
                                      StrId::STR_BOOKORBIT_SYNC_NOW};
   static constexpr fui::BitmapRef icons[] = {settingsicons::Servers, settingsicons::BookInfo, settingsicons::Lock,
                                              settingsicons::Wifi,    settingsicons::Books,    settingsrowart::Folder,
-                                             settingsicons::Sliders, settingsrowart::Moon,    settingsicons::Wake,
-                                             settingsicons::Stats,   settingsicons::Book,     settingsicons::Sync};
+                                             settingsicons::Sliders, settingsicons::Wake,     settingsicons::Stats,
+                                             settingsicons::Book,    settingsicons::Sync};
   static_assert(std::size(labels) == ROW_COUNT && std::size(icons) == ROW_COUNT);
   for (int i = 0; i < ROW_COUNT; ++i) {
     rows[i].label = I18N.get(labels[i]);
@@ -351,8 +355,7 @@ void SettingsActivity::activateIndex(const int index) {
         LOG_ERR("ORBIT", "OOM: authentication");
       break;
     case Row::SyncBehavior:
-    case Row::SyncOnSleep:
-    case Row::SyncOnWake:
+    case Row::AutomaticSync:
     case Row::Stats:
     case Row::Highlights: {
       {
@@ -361,11 +364,10 @@ void SettingsActivity::activateIndex(const int index) {
           stepDirection(settings.syncStats, settings.pullStats);
         } else if (row == Row::Highlights) {
           stepDirection(settings.syncHighlights, settings.pullHighlights);
+        } else if (row == Row::AutomaticSync) {
+          stepAutomaticSync(settings.syncOnSleep, settings.syncOnWake);
         } else {
-          auto& choice = row == Row::SyncBehavior  ? settings.smartSync
-                         : row == Row::SyncOnSleep ? settings.syncOnSleep
-                                                   : settings.syncOnWake;
-          choice = !choice;
+          settings.smartSync = !settings.smartSync;
         }
       }
       settings.saveToFile(true);
@@ -413,8 +415,10 @@ void SettingsActivity::buildScreen(UiScreen& screen) {
                                                              ? tr(STR_OPDS_SD_ROOT)
                                                              : settings.downloadFolder.c_str();
   rows[static_cast<int>(Row::SyncBehavior)].subtitle = settings.smartSync ? tr(STR_SMART_SYNC) : tr(STR_ASK_EVERY_TIME);
-  GUI.setCheckboxRow(rows[static_cast<int>(Row::SyncOnSleep)], settings.syncOnSleep);
-  GUI.setCheckboxRow(rows[static_cast<int>(Row::SyncOnWake)], settings.syncOnWake);
+  rows[static_cast<int>(Row::AutomaticSync)].subtitle =
+      settings.syncOnSleep  ? (settings.syncOnWake ? tr(STR_BOOKORBIT_ON_SLEEP_WAKE) : tr(STR_BOOKORBIT_ON_SLEEP))
+      : settings.syncOnWake ? tr(STR_BOOKORBIT_ON_WAKE)
+                            : tr(STR_STATE_OFF);
   rows[static_cast<int>(Row::Stats)].subtitle = settings.pullStats   ? tr(STR_BOOKORBIT_BOTH_WAYS)
                                                 : settings.syncStats ? tr(STR_BOOKORBIT_SEND_ONLY)
                                                                      : tr(STR_STATE_OFF);
