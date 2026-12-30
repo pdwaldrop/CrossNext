@@ -23,49 +23,47 @@ std::unique_ptr<readingstats::Repository> openJournal() {
 
 }  // namespace
 
-UploadResult syncReadingStats(const Store& account, const std::function<bool()>& cancelled) {
+UploadResult syncReadingStats(const Store& account, Connection& connection, const std::function<bool()>& cancelled) {
   if (!account.syncStats || !account.configured()) return UploadResult::Done;
   const auto journal = openJournal();
   if (!journal) return UploadResult::Failed;
-  Connection connection(account, cancelled);
   return uploadSessions(
       *journal, connection.target,
       [&](const std::string& body, std::string& response) {
-        return connection.post("/plugin/page-stats", body, response);
+        return connection.post("/plugin/page-stats", body, response, cancelled);
       },
       cancelled);
 }
 
-UploadResult pullReadingStats(const Store& account, const std::function<bool()>& cancelled) {
+UploadResult pullReadingStats(const Store& account, Connection& connection, const std::function<bool()>& cancelled) {
   if (!account.pullsStats()) return UploadResult::Done;
   const auto journal = openJournal();
   if (!journal) return UploadResult::Failed;
-  Connection connection(account, cancelled);
   const auto result = pullReading(
       *journal, connection.target,
-      [&](const char* method, const std::string& path, const std::string& body, const JsonDocument& filter,
-          JsonDocument& result) { return connection.fetch(method, path, body, filter, result); },
+      [&](const char* method, const std::string& path, const std::string& body, const char* filter,
+          JsonDocument& result) { return connection.fetch(method, path, body, filter, result, cancelled); },
       cancelled);
   if (result == UploadResult::Done) pullAgainAfter(connection.target.account, trustedtime::trustedNow(), PULL_INTERVAL);
   return result;
 }
 
-void refreshReadingStats(const Store& account, const std::function<bool()>& cancelled) {
+void refreshReadingStats(const Store& account, Connection& connection, const std::function<bool()>& cancelled) {
   const auto now = trustedtime::trustedNow();
-  if (!account.pullsStats() || !pullDue(account.accountId(), now)) return;
-  pullAgainAfter(account.accountId(), now, PULL_RETRY);
+  if (!account.pullsStats() || !pullDue(connection.target.account, now)) return;
+  pullAgainAfter(connection.target.account, now, PULL_RETRY);
   const auto started = millis();
-  pullReadingStats(account, [&] { return cancelled() || millis() - started >= REFRESH_BUDGET_MS; });
+  pullReadingStats(account, connection, [&] { return cancelled() || millis() - started >= REFRESH_BUDGET_MS; });
 }
 
-UploadResult syncHighlights(const Store& account, ClippingStore& clippings, const std::string& documentHash,
-                            const BookOpener& openBook, const std::function<bool()>& cancelled) {
+UploadResult syncHighlights(const Store& account, Connection& connection, ClippingStore& clippings,
+                            const std::string& documentHash, const BookOpener& openBook,
+                            const std::function<bool()>& cancelled) {
   if (!account.syncsHighlights(clippings.hasClippings()) || !account.configured()) return UploadResult::Done;
-  Connection connection(account, cancelled);
   return exchangeHighlights(
       clippings, documentHash, connection.target, {account.syncHighlights, account.pullHighlights}, openBook,
-      [&](const char* method, const std::string& path, const std::string& body, const JsonDocument& filter,
-          JsonDocument& result) { return connection.fetch(method, path, body, filter, result); },
+      [&](const char* method, const std::string& path, const std::string& body, const char* filter,
+          JsonDocument& result) { return connection.fetch(method, path, body, filter, result, cancelled); },
       cancelled);
 }
 

@@ -47,7 +47,7 @@ struct Server {
   int start = TODAY - WINDOW + 1;
   int requests = 0;
 
-  int fetch(const char* method, const std::string& path, const std::string& body, const JsonDocument& filter,
+  int fetch(const char* method, const std::string& path, const std::string& body, const char* filter,
             JsonDocument& result) {
     ++requests;
     if (status != 200) return status;
@@ -101,7 +101,9 @@ struct Server {
     }
     std::string text;
     serializeJson(out, text);
-    CHECK(!deserializeJson(result, text, DeserializationOption::Filter(filter)));
+    JsonDocument wanted;
+    CHECK(!deserializeJson(wanted, filter));
+    CHECK(!deserializeJson(result, text, DeserializationOption::Filter(wanted)));
     return 200;
   }
 };
@@ -112,7 +114,7 @@ UploadResult pull(Server& server, const std::function<bool()>& cancelled = {}) {
   Repository journal;
   return bookorbit::pullReading(
       journal, target,
-      [&](const char* method, const std::string& path, const std::string& body, const JsonDocument& filter,
+      [&](const char* method, const std::string& path, const std::string& body, const char* filter,
           JsonDocument& result) { return server.fetch(method, path, body, filter, result); },
       cancelled);
 }

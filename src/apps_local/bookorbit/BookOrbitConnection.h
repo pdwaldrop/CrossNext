@@ -20,21 +20,20 @@ class Store;
 
 class Connection {
  public:
-  Connection(const Store& account, const std::function<bool()>& cancelled);
+  explicit Connection(const Store& account);
   ~Connection();
-  int post(const char* path, const std::string& body, std::string& response);
-  int fetch(const char* method, const std::string& path, const std::string& body, const JsonDocument& filter,
-            JsonDocument& result);
+  int post(const char* path, const std::string& body, std::string& response, const std::function<bool()>& cancelled);
+  int fetch(const char* method, const std::string& path, const std::string& body, const char* filter,
+            JsonDocument& result, const std::function<bool()>& cancelled);
 
   UploadTarget target;
 
  private:
   const KOReaderEndpoint endpoint;
-  const std::function<bool()>& cancelled;
   std::unique_ptr<freeink::SecureHttpClient> http;
   HalMemory::PsramBuffer buffer;
   int send(const char* method, const std::string& path, const std::string& body,
-           const std::function<bool(const uint8_t*, size_t)>& receive);
+           const std::function<bool(const uint8_t*, size_t)>& receive, const std::function<bool()>& cancelled);
 };
 
 }  // namespace bookorbit

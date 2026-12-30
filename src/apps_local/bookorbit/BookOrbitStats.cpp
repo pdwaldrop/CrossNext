@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cinttypes>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 
@@ -29,48 +30,35 @@ struct Checkpoint {
   uint64_t account = 0;
   uint64_t offset = JOURNAL_START;
   uint32_t lastRecord = 0;
+  uint32_t check = 0;
 };
-constexpr size_t CHECKPOINT_BYTES = 24;
+static_assert(sizeof(Checkpoint) == 24);
 
-void put(uint8_t* out, uint64_t value, int size) {
-  for (int i = 0; i < size; ++i) out[i] = static_cast<uint8_t>(value >> (i * 8));
-}
-
-uint64_t get(const uint8_t* in, int size) {
-  uint64_t value = 0;
-  for (int i = 0; i < size; ++i) value |= uint64_t(in[i]) << (i * 8);
-  return value;
+uint32_t checkOf(const Checkpoint& checkpoint) {
+  return readingstats::checksum(reinterpret_cast<const uint8_t*>(&checkpoint), offsetof(Checkpoint, check));
 }
 
 uint32_t fingerprint(const readingstats::Record& record) {
   uint8_t bytes[sizeof(record.book.document) + 8];
   std::memcpy(bytes, record.book.document, sizeof(record.book.document));
-  put(bytes + sizeof(record.book.document), static_cast<uint64_t>(record.epoch), 8);
+  std::memcpy(bytes + sizeof(record.book.document), &record.epoch, 8);
   return readingstats::checksum(bytes, sizeof(bytes));
 }
 
 bool loadCheckpoint(Checkpoint& checkpoint) {
   if (!Storage.exists(CHECKPOINT)) return false;
   HalFile file;
-  uint8_t bytes[CHECKPOINT_BYTES];
-  if (!Storage.openFileForRead("ORBIT", CHECKPOINT, file) || file.fileSize64() != sizeof(bytes) ||
-      file.read(bytes, sizeof(bytes)) != static_cast<int>(sizeof(bytes)) ||
-      get(bytes + 20, 4) != readingstats::checksum(bytes, 20))
-    return false;
-  checkpoint.account = get(bytes, 8);
-  checkpoint.offset = get(bytes + 8, 8);
-  checkpoint.lastRecord = static_cast<uint32_t>(get(bytes + 16, 4));
-  return true;
+  return Storage.openFileForRead("ORBIT", CHECKPOINT, file) && file.fileSize64() == sizeof(checkpoint) &&
+         file.read(reinterpret_cast<uint8_t*>(&checkpoint), sizeof(checkpoint)) ==
+             static_cast<int>(sizeof(checkpoint)) &&
+         checkpoint.check == checkOf(checkpoint);
 }
 
-bool saveCheckpoint(const Checkpoint& checkpoint) {
-  uint8_t bytes[CHECKPOINT_BYTES];
-  put(bytes, checkpoint.account, 8);
-  put(bytes + 8, checkpoint.offset, 8);
-  put(bytes + 16, checkpoint.lastRecord, 4);
-  put(bytes + 20, readingstats::checksum(bytes, 20), 4);
+bool saveCheckpoint(Checkpoint& checkpoint) {
+  checkpoint.check = checkOf(checkpoint);
   HalFile file;
-  return Storage.openFileForWrite("ORBIT", CHECKPOINT, file) && file.write(bytes, sizeof(bytes)) == sizeof(bytes) &&
+  return Storage.openFileForWrite("ORBIT", CHECKPOINT, file) &&
+         file.write(reinterpret_cast<const uint8_t*>(&checkpoint), sizeof(checkpoint)) == sizeof(checkpoint) &&
          file.close();
 }
 

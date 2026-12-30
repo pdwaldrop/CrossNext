@@ -4,6 +4,7 @@
 #include <Logging.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 
 namespace readingstats {
@@ -39,8 +40,9 @@ void keyFor(const char* document, uint8_t* key) {
 
 bool Elsewhere::save(uint64_t account, uint32_t longestStreak, const Day* days, uint32_t dayCount, FinishedBook* books,
                      uint32_t bookCount) {
-  std::sort(books, books + bookCount,
-            [](const FinishedBook& a, const FinishedBook& b) { return std::strcmp(a.document, b.document) < 0; });
+  std::qsort(books, bookCount, sizeof(FinishedBook), [](const void* a, const void* b) {
+    return std::strcmp(static_cast<const FinishedBook*>(a)->document, static_cast<const FinishedBook*>(b)->document);
+  });
   Header header;
   header.longest = longestStreak;
   header.account = account;
@@ -152,10 +154,11 @@ void Elsewhere::add(const Record& record, uint64_t offset) {
 void Elsewhere::finishScan(RecordedYears& years) {
   auto* const end = std::remove_if(entries, entries + count, [](const Entry& entry) { return entry.hidden; });
   count = static_cast<uint32_t>(end - entries);
-  std::sort(entries, end, [](const Entry& a, const Entry& b) {
-    if (a.day != b.day) return a.day > b.day;
-    if (a.offset != b.offset) return a.offset > b.offset;
-    return a.remote > b.remote;
+  std::qsort(entries, count, sizeof(Entry), [](const void* first, const void* second) {
+    const auto &a = *static_cast<const Entry*>(first), &b = *static_cast<const Entry*>(second);
+    if (a.day != b.day) return a.day < b.day ? 1 : -1;
+    if (a.offset != b.offset) return a.offset < b.offset ? 1 : -1;
+    return static_cast<int>(b.remote) - static_cast<int>(a.remote);
   });
   books = 0;
   last = -1;

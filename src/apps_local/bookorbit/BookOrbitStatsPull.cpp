@@ -11,6 +11,7 @@
 #include <cstring>
 #include <vector>
 
+#include "BookOrbitJson.h"
 #include "BookOrbitStats.h"
 #include "apps_local/reading/ReadingStatsElsewhere.h"
 #include "apps_local/reading/ReadingStatsJson.h"
@@ -69,6 +70,7 @@ class Pull {
   const Fetch& fetch;
   const std::function<bool()>& cancelled;
   std::unique_ptr<readingstats::Record> record;
+  PsramJsonAllocator allocator;
   std::vector<int32_t> elsewhere;
   std::vector<Elsewhere::Day> days;
   int firstDay = 0;
@@ -89,10 +91,9 @@ class Pull {
   }
 
   UploadResult readDays() {
-    JsonDocument filter, data;
-    filter["readingYear"] = true;
-    filter["readingStreak"]["longestStreak"] = true;
-    const auto result = check(fetch("GET", "/plugin/catalog/dashboard", {}, filter, data));
+    JsonDocument data(&allocator);
+    const auto result = check(fetch("GET", "/plugin/catalog/dashboard", {},
+                                    R"({"readingYear":true,"readingStreak":{"longestStreak":true}})", data));
     if (result != UploadResult::Done) return result;
     longestStreak = data["readingStreak"]["longestStreak"] | uint32_t{0};
     firstDay = readingstats::cloud::jsonDay(data["readingYear"]["startDate"] | "");
@@ -129,16 +130,14 @@ class Pull {
   }
 
   UploadResult matchLocalBooks() {
-    JsonDocument filter;
-    filter["matches"][0]["hash"] = true;
-    filter["matches"][0]["bookId"] = true;
     for (uint32_t at = 0; at < localCount; at += MATCH_BATCH) {
       const uint32_t end = std::min(localCount, at + MATCH_BATCH);
       std::string body = beginDeviceBody(target) + R"(,"hashes":[)";
       for (uint32_t n = at; n < end; ++n) body.append(n > at ? ",\"" : "\"").append(local[n].document) += '"';
       body += "]}";
-      JsonDocument data;
-      const auto result = check(fetch("POST", "/plugin/match-check", body, filter, data));
+      JsonDocument data(&allocator);
+      const auto result =
+          check(fetch("POST", "/plugin/match-check", body, R"({"matches":[{"hash":true,"bookId":true}]})", data));
       if (result != UploadResult::Done) return result;
       for (JsonObjectConst match : data["matches"].as<JsonArrayConst>())
         if (auto* book = findLocal(match["hash"] | "")) book->id = match["bookId"] | int64_t{0};
@@ -147,22 +146,15 @@ class Pull {
   }
 
   UploadResult readFinished() {
-    JsonDocument filter, dateFilter;
-    filter["total"] = true;
-    filter["items"][0]["id"] = true;
-    filter["items"][0]["title"] = true;
-    filter["items"][0]["authors"][0] = true;
-    dateFilter["items"][0]["id"] = true;
-    dateFilter["items"][0]["finishedAt"] = true;
     uint32_t total = 0;
     bool dated = true;
     for (uint32_t page = 1; page == 1 || bookCount < total; ++page) {
-      JsonDocument data;
+      JsonDocument data(&allocator);
       const auto result =
           check(fetch("GET",
                       "/plugin/catalog/books?readStatus=finished&sort=title&size=" + std::to_string(PAGE_SIZE) +
                           "&page=" + std::to_string(page),
-                      {}, filter, data));
+                      {}, R"({"total":true,"items":[{"id":true,"title":true,"authors":[true]}]})", data));
       if (result != UploadResult::Done) return result;
       const auto items = data["items"].as<JsonArrayConst>();
       if (page == 1) {
@@ -174,7 +166,7 @@ class Pull {
       }
       if (items.isNull() || !items.size()) break;
 
-      JsonDocument dates;
+      JsonDocument dates(&allocator);
       if (dated) {
         std::string body = R"({"ids":[)";
         for (JsonObjectConst item : items) {
@@ -182,7 +174,8 @@ class Pull {
           body += std::to_string(item["id"] | int64_t{0});
         }
         body += "]}";
-        const auto answer = check(fetch("POST", "/plugin/catalog/books/device", body, dateFilter, dates));
+        const auto answer = check(
+            fetch("POST", "/plugin/catalog/books/device", body, R"({"items":[{"id":true,"finishedAt":true}]})", dates));
         if (answer == UploadResult::Failed) return answer;
         dated = answer == UploadResult::Done;
       }

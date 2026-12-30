@@ -31,6 +31,12 @@ constexpr auto MAX_BATCH_TIME = std::chrono::seconds(4);
 constexpr int MAX_ROUNDS = 100;
 constexpr char HEX_DIGITS[] = "0123456789abcdef";
 constexpr time_t CLOCK_SET_AFTER = 1577836800;
+constexpr char ACCEPTED[] = R"({"results":[{"bookId":true}],"unmatched":[true],"positionIncompatible":[true]})";
+constexpr char RECEIVED[] =
+    R"({"results":[{"bookId":true,"more":true,"toApply":{)"
+    R"("add":[{"serverId":true,"version":true,"datetime":true,"text":true,"chapter":true,"pos0":true}],)"
+    R"("edit":[{"serverId":true,"version":true,"datetime":true,"text":true,"chapter":true,"pos0":true,"key":true}],)"
+    R"("delete":[{"serverId":true,"key":true}]}}],"unmatched":[true],"positionIncompatible":[true]})";
 
 using Key = std::array<uint8_t, 16>;
 
@@ -208,8 +214,7 @@ class Exchange {
       state.received = false;
       if (!state.save(path, target.account)) return UploadResult::Failed;
     }
-    std::erase_if(state.quotes,
-                  [&](const auto& quote) { return findClipping(quote.item) == clippings.clippingCount(); });
+    bool changed = forgetRemoved();
 
     size_t next = 0;
     for (int round = 0; round < MAX_ROUNDS; ++round) {
@@ -222,20 +227,22 @@ class Exchange {
       if (!options.receive && body.empty()) return UploadResult::Done;
 
       PsramJsonAllocator allocator;
-      JsonDocument filter, data(&allocator);
-      const auto sent = send(body, last, filter, data);
+      JsonDocument data(&allocator);
+      const auto sent = send(body, last, data);
       if (sent != UploadResult::Done) return sent;
       const auto result = data["results"][0].as<JsonObjectConst>();
       if (result.isNull()) {
         const bool known = data["unmatched"][0].is<const char*>() || data["positionIncompatible"][0].is<const char*>();
         return known ? UploadResult::Done : UploadResult::Failed;
       }
+      changed |= state.quotes.size() != before;
       if (options.receive) {
         fresh = false;
+        changed |= !state.received;
         state.received = true;
       }
-      if ((options.receive || state.quotes.size() != before) && !state.save(path, target.account))
-        return UploadResult::Failed;
+      if (changed && !state.save(path, target.account)) return UploadResult::Failed;
+      changed = false;
       if (!last) continue;
       if (!options.receive) return UploadResult::Done;
       const auto applied = apply(result["toApply"]);
@@ -264,6 +271,14 @@ class Exchange {
     size_t index = 0;
     while (index < clippings.clippingCount() && fingerprint(*clippings.clippingAt(index)) != item) ++index;
     return index;
+  }
+
+  bool forgetRemoved() {
+    std::vector<uint64_t> saved(clippings.clippingCount());
+    for (size_t n = 0; n < saved.size(); ++n) saved[n] = fingerprint(*clippings.clippingAt(n));
+    return std::erase_if(state.quotes, [&](const auto& quote) {
+      return std::find(saved.begin(), saved.end(), quote.item) == saved.end();
+    });
   }
 
   std::string idPrefix() const {
@@ -303,7 +318,7 @@ class Exchange {
     return UploadResult::Done;
   }
 
-  UploadResult send(const std::string& changes, bool last, JsonDocument& filter, JsonDocument& data) {
+  UploadResult send(const std::string& changes, bool last, JsonDocument& data) {
     const bool complete = last && options.send && options.receive;
     std::string body = beginUploadBody(target) + R"({"hash":")" + documentHash + R"(","keys":[)";
     if (complete) {
@@ -323,21 +338,10 @@ class Exchange {
     }
     body += '}';
 
-    filter["results"][0]["bookId"] = true;
-    filter["unmatched"][0] = true;
-    filter["positionIncompatible"][0] = true;
-    if (options.receive && last) {
-      filter["results"][0]["more"] = true;
-      auto wanted = filter["results"][0]["toApply"].to<JsonObject>();
-      for (const char* field : {"serverId", "version", "datetime", "text", "chapter", "pos0"})
-        wanted["add"][0][field] = wanted["edit"][0][field] = true;
-      wanted["edit"][0]["key"] = true;
-      wanted["delete"][0]["serverId"] = wanted["delete"][0]["key"] = true;
-    }
-    return request("/plugin/annotations/exchange", body, filter, data);
+    return request("/plugin/annotations/exchange", body, options.receive && last ? RECEIVED : ACCEPTED, data);
   }
 
-  UploadResult request(const char* endpoint, const std::string& body, const JsonDocument& filter, JsonDocument& data) {
+  UploadResult request(const char* endpoint, const std::string& body, const char* filter, JsonDocument& data) {
     const int status = fetch("POST", endpoint, body, filter, data);
     if (status >= 200 && status < 300) return UploadResult::Done;
     if (status == 404 || status == 405) return UploadResult::Unsupported;
@@ -455,9 +459,8 @@ class Exchange {
 
     const std::string body = beginUploadBody(target) + R"({"hash":")" + documentHash + R"(","applied":[)" + applied +
                              R"(],"deleted":[)" + deleted + "]}]}";
-    JsonDocument filter, data;
-    filter.set(false);
-    return request("/plugin/annotations/exchange-ack", body, filter, data);
+    JsonDocument data;
+    return request("/plugin/annotations/exchange-ack", body, "false", data);
   }
 
   void appendAnswer(std::string& body, uint32_t serverId, bool done, uint32_t version = 0) {

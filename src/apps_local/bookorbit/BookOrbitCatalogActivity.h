@@ -61,7 +61,7 @@ class BookOrbitCatalogActivity final : public CatalogActivity {
   void startBrowse() override;
   void performSearch(const std::string& text) override;
   void downloadFinished(bool cancelled) override;
-  bool fetchJson(const std::string& url, const JsonDocument& filter, JsonDocument& result);
+  bool fetchJson(const std::string& url, const char* filter, JsonDocument& result);
   Book& bookAt(int row) { return books[row - (page > 1 ? 1 : 0)]; }
   void showLists();
   void fetchShelves();

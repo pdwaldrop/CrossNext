@@ -8,20 +8,29 @@
 #include <cstring>
 
 #include "BookOrbit.h"
+#include "BookOrbitJson.h"
 
 namespace bookorbit {
 
-Connection::Connection(const Store& account, const std::function<bool()>& cancelled)
-    : target{account.accountId(), {}, std::string(CROSSPOINT_VERSION).substr(0, 20)},
-      endpoint(account.endpoint(cancelled)),
-      cancelled(cancelled) {
+bool readJson(const uint8_t* bytes, size_t length, const char* filter, JsonDocument& result) {
+  JsonDocument wanted;
+  deserializeJson(wanted, filter, std::strlen(filter));
+  const auto error =
+      deserializeJson(result, reinterpret_cast<const char*>(bytes), length, DeserializationOption::Filter(wanted));
+  if (error) LOG_ERR("ORBIT", "Response JSON: %s", error.c_str());
+  return !error;
+}
+
+Connection::Connection(const Store& account)
+    : target{account.accountId(), {}, std::string(CROSSPOINT_VERSION).substr(0, 20)}, endpoint(account.endpoint()) {
   target.deviceId = endpoint.deviceId;
 }
 
 Connection::~Connection() = default;
 
 int Connection::send(const char* method, const std::string& path, const std::string& body,
-                     const std::function<bool(const uint8_t*, size_t)>& receive) {
+                     const std::function<bool(const uint8_t*, size_t)>& receive,
+                     const std::function<bool()>& cancelled) {
   if (!http) {
     const auto heap = HalMemory::getDefaultHeap();
     if (heap.freeBytes >= 45000 && heap.largestBlockBytes >= 20000)
@@ -43,16 +52,20 @@ int Connection::send(const char* method, const std::string& path, const std::str
   return http->responseComplete() && !http->aborted() ? status : -1;
 }
 
-int Connection::post(const char* path, const std::string& body, std::string& response) {
+int Connection::post(const char* path, const std::string& body, std::string& response,
+                     const std::function<bool()>& cancelled) {
   constexpr size_t MAX_RESPONSE = 256;
-  return send("POST", path, body, [&response](const uint8_t* data, size_t size) {
-    response.append(reinterpret_cast<const char*>(data), std::min(size, MAX_RESPONSE - response.size()));
-    return true;
-  });
+  return send(
+      "POST", path, body,
+      [&response](const uint8_t* data, size_t size) {
+        response.append(reinterpret_cast<const char*>(data), std::min(size, MAX_RESPONSE - response.size()));
+        return true;
+      },
+      cancelled);
 }
 
-int Connection::fetch(const char* method, const std::string& path, const std::string& body, const JsonDocument& filter,
-                      JsonDocument& result) {
+int Connection::fetch(const char* method, const std::string& path, const std::string& body, const char* filter,
+                      JsonDocument& result, const std::function<bool()>& cancelled) {
   constexpr size_t MAX_RESPONSE = 512 * 1024;
   if (!buffer) buffer = HalMemory::allocatePsram(MAX_RESPONSE);
   if (!buffer) {
@@ -60,18 +73,17 @@ int Connection::fetch(const char* method, const std::string& path, const std::st
     return -1;
   }
   size_t length = 0;
-  const int status = send(method, path, body, [&](const uint8_t* data, size_t size) {
-    if (size > MAX_RESPONSE - length) return false;
-    std::memcpy(buffer.get() + length, data, size);
-    length += size;
-    return true;
-  });
+  const int status = send(
+      method, path, body,
+      [&](const uint8_t* data, size_t size) {
+        if (size > MAX_RESPONSE - length) return false;
+        std::memcpy(buffer.get() + length, data, size);
+        length += size;
+        return true;
+      },
+      cancelled);
   if (status < 200 || status >= 300) return status;
-  const auto error = deserializeJson(result, reinterpret_cast<const char*>(buffer.get()), length,
-                                     DeserializationOption::Filter(filter));
-  if (!error) return status;
-  LOG_ERR("ORBIT", "Response JSON: %s", error.c_str());
-  return -1;
+  return readJson(buffer.get(), length, filter, result) ? status : -1;
 }
 
 }  // namespace bookorbit

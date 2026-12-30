@@ -123,13 +123,15 @@ UploadResult exchange(S& server, bookorbit::HighlightOptions options, uint64_t a
                       const std::function<bool()>& cancelled = {}) {
   return bookorbit::exchangeHighlights(
       store, HASH, {account, "crossnext-a1b2c3", "2.1.0"}, options, [] { return book; },
-      [&](const char* method, const std::string& path, const std::string& body, const JsonDocument& filter,
+      [&](const char* method, const std::string& path, const std::string& body, const char* filter,
           JsonDocument& result) {
         CHECK(std::string(method) == "POST");
         std::string response;
         const int status = server.post(path, body, response);
         if (status != 200) return status;
-        return deserializeJson(result, response, DeserializationOption::Filter(filter)) ? -1 : status;
+        JsonDocument wanted;
+        CHECK(!deserializeJson(wanted, filter));
+        return deserializeJson(result, response, DeserializationOption::Filter(wanted)) ? -1 : status;
       },
       cancelled);
 }
@@ -452,7 +454,10 @@ void receivesQuotesInPlace() {
   CHECK(store.clippingAt(2)->endOffset == offsetOf(CHAPTER, " empty.", 0, true));
   CHECK(store.clippingAt(3)->startOffset == UINT32_MAX && textAt(3) == "Not in this book");
   CHECK(store.clippingAt(0)->timestamp == 1777629600 && std::string(store.clippingAt(0)->chapterTitle) == "One");
+  auto& state = fake::files.at(store.bookOrbitStatePath());
+  const auto saved = state;
   CHECK(both(server) == UploadResult::Done && store.clippingCount() == 4 && server.live() == 4 && server.acks == 1);
+  CHECK(state == saved);
 }
 
 void readsEntitiesLikeTheReader() {

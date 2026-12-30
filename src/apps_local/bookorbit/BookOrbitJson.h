@@ -12,4 +12,6 @@ class PsramJsonAllocator final : public ArduinoJson::Allocator {
   void* reallocate(void* p, size_t size) override { return HalMemory::reallocatePsram(p, size); }
 };
 
+bool readJson(const uint8_t* bytes, size_t length, const char* filter, JsonDocument& result);
+
 }  // namespace bookorbit

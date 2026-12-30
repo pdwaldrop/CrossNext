@@ -11,6 +11,7 @@ class Epub;
 
 namespace bookorbit {
 
+class Connection;
 class Store;
 using BookOpener = std::function<std::shared_ptr<Epub>()>;
 
@@ -23,7 +24,8 @@ UploadResult exchangeHighlights(ClippingStore& clippings, const std::string& doc
                                 const HighlightOptions& options, const BookOpener& openBook, const Fetch& fetch,
                                 const std::function<bool()>& cancelled);
 
-UploadResult syncHighlights(const Store& account, ClippingStore& clippings, const std::string& documentHash,
-                            const BookOpener& openBook, const std::function<bool()>& cancelled);
+UploadResult syncHighlights(const Store& account, Connection& connection, ClippingStore& clippings,
+                            const std::string& documentHash, const BookOpener& openBook,
+                            const std::function<bool()>& cancelled);
 
 }  // namespace bookorbit

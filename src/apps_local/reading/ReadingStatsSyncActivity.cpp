@@ -7,6 +7,7 @@
 #include <WiFi.h>
 
 #include "../bookorbit/BookOrbit.h"
+#include "../bookorbit/BookOrbitConnection.h"
 #include "../bookorbit/BookOrbitStats.h"
 #include "../bookorbit/BookOrbitStatsPull.h"
 #include "../ui/PixelMenuTheme.h"
@@ -313,8 +314,9 @@ void ReadingStatsSyncActivity::loop() {
       const auto& account = bookorbit::Store::get();
       const auto cancelled = [this] { return cancelRequest(this); };
       // BookOrbit serves its totals from a short cache, so they are read before anything new is sent.
-      auto pulled = bookorbit::pullReadingStats(account, cancelled);
-      if (pulled == bookorbit::UploadResult::Done) pulled = bookorbit::syncReadingStats(account, cancelled);
+      bookorbit::Connection connection(account);
+      auto pulled = bookorbit::pullReadingStats(account, connection, cancelled);
+      if (pulled == bookorbit::UploadResult::Done) pulled = bookorbit::syncReadingStats(account, connection, cancelled);
       RenderLock lock;
       result = pulled == bookorbit::UploadResult::Done          ? Result::Success
                : pulled == bookorbit::UploadResult::Cancelled   ? Result::Cancelled

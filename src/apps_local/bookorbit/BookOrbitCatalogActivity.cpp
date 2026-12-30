@@ -226,7 +226,7 @@ void BookOrbitCatalogActivity::onExit() {
     Activity::onExit();
 }
 
-bool BookOrbitCatalogActivity::fetchJson(const std::string& url, const JsonDocument& filter, JsonDocument& result) {
+bool BookOrbitCatalogActivity::fetchJson(const std::string& url, const char* filter, JsonDocument& result) {
   {
     RenderLock lock(*this);
     if (auto* cache = renderer.getFontCacheManager()) cache->releaseSdFontCaches();
@@ -265,10 +265,7 @@ bool BookOrbitCatalogActivity::fetchJson(const std::string& url, const JsonDocum
       fail(status == 401 || status == 403 ? StrId::STR_AUTH_FAILED : StrId::STR_FETCH_FEED_FAILED);
     return false;
   }
-  const auto error = deserializeJson(result, reinterpret_cast<const char*>(buffer.get()), response.size(),
-                                     DeserializationOption::Filter(filter));
-  if (!error) return true;
-  LOG_ERR("ORBIT", "Catalogue JSON: %s", error.c_str());
+  if (readJson(buffer.get(), response.size(), filter, result)) return true;
   fail(StrId::STR_PARSE_FEED_FAILED);
   return false;
 }
@@ -316,13 +313,10 @@ void BookOrbitCatalogActivity::fetchShelves() {
   closeRouting();
   beginLoading();
   PsramJsonAllocator allocator;
-  JsonDocument filter, data(&allocator);
-  filter["items"][0]["title"] = true;
-  filter["items"][0]["booksHref"] = true;
-  filter["total"] = true;
+  JsonDocument data(&allocator);
   if (!fetchJson(apiUrl + "/sections/" + LISTS[list].section + "?size=" + std::to_string(PAGE_SIZE) +
                      "&page=" + std::to_string(page),
-                 filter, data))
+                 R"({"items":[{"title":true,"booksHref":true}],"total":true})", data))
     return;
   const auto items = data["items"].as<JsonArrayConst>();
   if (items.isNull()) {
@@ -359,13 +353,9 @@ void BookOrbitCatalogActivity::fetchBooks() {
                     "&page=" + std::to_string(page);
   if (!query.empty()) url += "&q=" + pluginhttp::urlEncodeQuery(query);
   PsramJsonAllocator allocator;
-  JsonDocument filter, data(&allocator);
-  filter["items"][0]["id"] = true;
-  filter["items"][0]["title"] = true;
-  filter["items"][0]["authors"][0] = true;
-  filter["items"][0]["readStatus"] = true;
-  filter["total"] = true;
-  if (!fetchJson(url, filter, data)) return;
+  JsonDocument data(&allocator);
+  if (!fetchJson(url, R"({"items":[{"id":true,"title":true,"authors":[true],"readStatus":true}],"total":true})", data))
+    return;
   if (!data["items"].is<JsonArrayConst>() || !data["total"].is<int64_t>()) {
     fail(StrId::STR_PARSE_FEED_FAILED);
     return;
@@ -481,9 +471,8 @@ void BookOrbitCatalogActivity::applyChoice() {
       closeRouting();
       beginLoading();
       PsramJsonAllocator allocator;
-      JsonDocument filter, data(&allocator);
-      filter["rating"] = true;
-      if (!fetchJson(apiUrl + "/books/" + std::to_string(book.id), filter, data)) return;
+      JsonDocument data(&allocator);
+      if (!fetchJson(apiUrl + "/books/" + std::to_string(book.id), R"({"rating":true})", data)) return;
       const char* const labels[] = {tr(STR_BOOKORBIT_NO_RATING), "1 / 5", "2 / 5", "3 / 5", "4 / 5", "5 / 5"};
       state = State::BROWSING;
       popup.show(tr(STR_BOOKORBIT_RATING), labels, std::size(labels),
@@ -511,13 +500,11 @@ void BookOrbitCatalogActivity::applyChoice() {
 bool BookOrbitCatalogActivity::update(const char* setting, const std::string& body) {
   closeRouting();
   beginLoading();
-  const std::function<bool()> keepGoing;
-  Connection connection(Store::get(), keepGoing);
-  JsonDocument filter, result;
-  filter.set(false);
+  Connection connection(Store::get());
+  JsonDocument result;
   const int status =
       connection.fetch("PUT", "/plugin/catalog/books/" + std::to_string(bookAt(selectedBookRow).id) + '/' + setting,
-                       body, filter, result);
+                       body, "false", result, {});
   if (status < 200 || status >= 300) {
     fail(status == 401 || status == 403 ? StrId::STR_AUTH_FAILED : StrId::STR_BOOKORBIT_CHANGE_FAILED);
     return false;
@@ -563,14 +550,12 @@ void BookOrbitCatalogActivity::downloadBook(Book& book) {
   std::string hash, contentVersion, variant;
   {
     PsramJsonAllocator allocator;
-    JsonDocument filter, data(&allocator);
-    filter["files"][0]["id"] = true;
-    filter["files"][0]["format"] = true;
-    filter["files"][0]["fileHash"] = true;
-    filter["files"][0]["sizeBytes"] = true;
-    filter["files"][0]["contentVersion"] = true;
-    filter["files"][0]["downloadVariant"] = true;
-    if (!fetchJson(apiUrl + "/books/" + std::to_string(book.id), filter, data)) return;
+    JsonDocument data(&allocator);
+    if (!fetchJson(apiUrl + "/books/" + std::to_string(book.id),
+                   R"({"files":[{"id":true,"format":true,"fileHash":true,"sizeBytes":true,)"
+                   R"("contentVersion":true,"downloadVariant":true}]})",
+                   data))
+      return;
     for (JsonObjectConst file : data["files"].as<JsonArrayConst>()) {
       const char* format = file["format"] | "";
       if (strcasecmp(format, "epub") != 0 || (fileId = file["id"] | int64_t{0}) <= 0) continue;

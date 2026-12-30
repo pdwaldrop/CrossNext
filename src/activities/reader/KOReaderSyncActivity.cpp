@@ -24,6 +24,7 @@
 #include "activities/ActivityManager.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "apps_local/bookorbit/BookOrbit.h"
+#include "apps_local/bookorbit/BookOrbitConnection.h"
 #include "apps_local/bookorbit/BookOrbitHighlights.h"
 #include "apps_local/bookorbit/BookOrbitPending.h"
 #include "apps_local/bookorbit/BookOrbitStats.h"
@@ -266,7 +267,8 @@ void KOReaderSyncActivity::onWifiSelectionComplete(const bool success) {
   if (syncStats) {
     WifiPowerSaveGuard psGuard;
     const auto started = millis();
-    bookorbit::syncReadingStats(bookorbit::Store::get(),
+    bookorbit::Connection connection(bookorbit::Store::get());
+    bookorbit::syncReadingStats(bookorbit::Store::get(), connection,
                                 [started] { return millis() - started >= BOOKORBIT_UPLOAD_BUDGET_MS; });
   }
 
@@ -280,8 +282,9 @@ void KOReaderSyncActivity::syncBookOrbitHighlights() {
   if (CLIPPINGS.loadForBook(epubPath, "", "", "epub")) {
     const bool wasLoaded = epub != nullptr;
     const auto started = millis();
+    bookorbit::Connection connection(account);
     bookorbit::syncHighlights(
-        account, CLIPPINGS, documentHash,
+        account, connection, CLIPPINGS, documentHash,
         [this] {
           {
             RenderLock lock(*this);
