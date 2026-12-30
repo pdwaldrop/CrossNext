@@ -10,7 +10,8 @@
 
 namespace dictionaryui {
 namespace fui = freeink::ui;
-enum Action : fui::ActionId { Back = 1, Save, Previous, Next, Close, Wikipedia, Explain };
+enum Action : fui::ActionId { Back = 1, Save, Previous, Next, Close, Online };
+enum OnlineSource { Wikipedia, Explain };
 struct Layout {
   fui::Rect header, body, footer, panel;
 };
@@ -99,12 +100,12 @@ void buildOverlay(Screen& screen, const Layout& area, const Model& model, Work& 
   constexpr int pagerWidth = 160, buttonHeight = 34;
   const int buttonWidth = std::min(140, (area.footer.width - pagerWidth) / 2 - 8);
   const int buttonY = area.footer.y + (area.footer.height - buttonHeight) / 2;
-  const auto online = [&](const int x, const char* label, const Action action) {
+  const auto online = [&](const int x, const char* label, const OnlineSource source) {
     if (!label) return;
     const auto button = fui::makeRect(x, buttonY, buttonWidth, buttonHeight);
     lightui::outline(target, button, black, pixelui::kBorder);
     pixelui::text(target, button, label, pixelui::kSmall, fui::Color::Black, fui::TextAlign::Center);
-    screen.frame().hit(button, action, 0, fui::InputTouch);
+    screen.frame().hit(button, Online, source, fui::InputTouch);
   };
   online(area.footer.x, model.wikipediaLabel, Wikipedia);
   online(area.footer.right() - buttonWidth, model.explainLabel, Explain);

@@ -8,6 +8,7 @@
 #include <I18nPackKeys.h>
 #include <Logging.h>
 #include <SdCardFontSystem.h>
+#include <TrustedTime.h>
 #include <Utf8.h>
 
 #include <algorithm>
@@ -131,7 +132,7 @@ void DictionaryDefinitionActivity::onEnter() {
   app.setScreen(&DictionaryDefinitionActivity::noticeScreen, this);
   setEdgeBackEnabled(true);
   for (auto action : {dictionaryui::Back, dictionaryui::Save, dictionaryui::Previous, dictionaryui::Next,
-                      dictionaryui::Close, dictionaryui::Wikipedia, dictionaryui::Explain}) {
+                      dictionaryui::Close, dictionaryui::Online}) {
     app.on(
         action,
         [](const freeink::ui::ActionEvent& event, void* p) {
@@ -156,16 +157,14 @@ void DictionaryDefinitionActivity::onEnter() {
             case dictionaryui::Next:
               self.turnPage(1);
               break;
-            case dictionaryui::Wikipedia:
-              self.navigation = Navigation::Wikipedia;
-              break;
-            case dictionaryui::Explain:
-              self.navigation = Navigation::Explain;
+            case dictionaryui::Online:
+              self.navigation = event.value == dictionaryui::Explain ? Navigation::Explain : Navigation::Wikipedia;
               break;
           }
         },
         this);
   }
+  if (app.handlerOverflowed()) LOG_ERR("DICT", "Too many panel actions");
   noticeAt = millis();
   noticeBrief = captureNotice.attempted;
   prepareDefinition();
@@ -375,21 +374,17 @@ void DictionaryDefinitionActivity::loop() {
   if (!mappedInput.hasTouch() && (canUseWikipedia() || canExplain()) &&
       mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
     std::vector<std::string> labels;
-    std::array<dictionaryui::Action, 3> actions{};
-    const auto offer = [&](const char* label, const dictionaryui::Action action) {
+    std::array<Navigation, 3> actions{};
+    const auto offer = [&](const char* label, const Navigation action) {
       actions[labels.size()] = action;
       labels.emplace_back(label);
     };
-    if (const char* save = saveLabel()) offer(save, dictionaryui::Save);
-    if (canUseWikipedia()) offer(tr(STR_WIKIPEDIA), dictionaryui::Wikipedia);
-    if (canExplain()) offer(tr(STR_EXPLAIN), dictionaryui::Explain);
+    if (const char* save = saveLabel()) offer(save, Navigation::None);
+    if (canUseWikipedia()) offer(tr(STR_WIKIPEDIA), Navigation::Wikipedia);
+    if (canExplain()) offer(tr(STR_EXPLAIN), Navigation::Explain);
     actionPopup.show(StrId::STR_SELECT, std::move(labels), 0, [this, actions](const int index) {
-      if (actions[index] == dictionaryui::Wikipedia)
-        navigation = Navigation::Wikipedia;
-      else if (actions[index] == dictionaryui::Explain)
-        navigation = Navigation::Explain;
-      else
-        (captureNotice.token.valid ? undoPending : savePending) = true;
+      navigation = actions[index];
+      if (navigation == Navigation::None) (captureNotice.token.valid ? undoPending : savePending) = true;
     });
     requestUpdate();
     return;
@@ -614,13 +609,14 @@ void DictionaryDefinitionActivity::lookUpOnline(const bool explain) {
   using onlinelookup::Status;
   onlinelookup::Answer answer;
   StrId message = StrId::STR_WIFI_CONN_FAILED;
-  bool ok = false;
+  bool ok = false, onlyBook = false;
   if (wifi.connect(cancelled, {})) {
     WifiPowerSaveGuard awake;
     const auto send = onlinelookup::httpTransport(cancelled);
     const auto& settings = onlinelookup::Settings::get();
     auto status = Status::Failed;
     if (explain) {
+      if (!trustedtime::trustedNow()) trustedtime::syncNow(5000);
       const std::string nearby = position.nearby ? position.nearby() : std::string();
       status =
           onlinelookup::explain(send,
@@ -628,9 +624,12 @@ void DictionaryDefinitionActivity::lookUpOnline(const bool explain) {
                                  source ? source->author : "", source ? source->chapter : "", nearby, position.percent},
                                 I18N.getLanguageName(I18N.getLanguage()), settings.key, settings.model, answer);
     } else {
-      status = onlinelookup::wikipedia(send, selection, LANGUAGE_TAGS[static_cast<int>(I18N.getLanguage())], answer);
+      status = onlinelookup::wikipedia(send, selection, source ? source->book : "",
+                                       LANGUAGE_TAGS[static_cast<int>(I18N.getLanguage())], answer);
     }
-    ok = status == Status::Ok;
+    onlyBook = status == Status::OnlyBook;
+    if (onlyBook) answer = {selection, tr(STR_WIKIPEDIA_ONLY_BOOK)};
+    ok = onlyBook || status == Status::Ok;
     message = status == Status::NotFound       ? StrId::STR_DICT_NOT_FOUND
               : status == Status::KeyRejected  ? StrId::STR_AI_KEY_REJECTED
               : status == Status::ModelMissing ? StrId::STR_AI_MODEL_MISSING
@@ -655,7 +654,7 @@ void DictionaryDefinitionActivity::lookUpOnline(const bool explain) {
   view = View::Online;
   headword = std::move(answer.title);
   definition = std::move(answer.text);
-  definition += explain ? "\n\nGemini" : "\n\nWikipedia";
+  if (!onlyBook) definition += explain ? "\n\nGemini" : "\n\nWikipedia";
   htmlDefinition = false;
   noticeBrief = false;
   prepareDefinition();

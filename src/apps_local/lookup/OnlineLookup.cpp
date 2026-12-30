@@ -2,8 +2,10 @@
 
 #include <ArduinoJson.h>
 
+#include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
 
 namespace onlinelookup {
 namespace {
@@ -39,9 +41,25 @@ void trimEnd(std::string& text) {
   while (!text.empty() && static_cast<unsigned char>(text.back()) <= ' ') text.pop_back();
 }
 
+std::string plainTitle(const std::string_view title) {
+  std::string plain;
+  for (const char value : title.substr(0, title.find_first_of(":;("))) {
+    const auto c = static_cast<unsigned char>(value);
+    if (c >= 0x80 || std::isalnum(c)) plain += static_cast<char>(std::tolower(c));
+  }
+  return plain;
+}
+
+// Characters often redirect to the book's own article, which says nothing about them.
+Status accepted(const std::string& query, const char* book, const Answer& answer) {
+  const auto title = plainTitle(answer.title);
+  return !title.empty() && title == plainTitle(book) && title != plainTitle(query) ? Status::OnlyBook : Status::Ok;
+}
+
 }  // namespace
 
-Status wikipedia(const Transport& send, const std::string& query, const char* languageTag, Answer& answer) {
+Status wikipedia(const Transport& send, const std::string& query, const char* book, const char* languageTag,
+                 Answer& answer) {
   const std::string site = "https://" + std::string(languageTag, std::strcspn(languageTag, "-")) + ".wikipedia.org";
   const std::string title = encode(query);
   std::string body;
@@ -51,7 +69,7 @@ Status wikipedia(const Transport& send, const std::string& query, const char* la
       !std::strcmp(doc["type"] | "", "standard")) {
     answer = {doc["title"] | "", doc["extract"] | ""};
     trimEnd(answer.text);
-    if (!answer.text.empty()) return Status::Ok;
+    if (!answer.text.empty()) return accepted(query, book, answer);
   } else if (code != 200 && code != 404) {
     return failure(code);
   }
@@ -77,7 +95,7 @@ Status wikipedia(const Transport& send, const std::string& query, const char* la
     best = rank;
     answer = {page["title"] | "", std::move(text)};
   }
-  return best ? Status::Ok : Status::NotFound;
+  return best ? accepted(query, book, answer) : Status::NotFound;
 }
 
 Status explain(const Transport& send, const Passage& passage, const char* language, const std::string& key,

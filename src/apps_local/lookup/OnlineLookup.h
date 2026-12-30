@@ -8,7 +8,7 @@
 
 namespace onlinelookup {
 
-enum class Status : uint8_t { Ok, NotFound, Failed, KeyRejected, ModelMissing, Busy, LowMemory, Cancelled };
+enum class Status : uint8_t { Ok, NotFound, Failed, KeyRejected, ModelMissing, Busy, LowMemory, Cancelled, OnlyBook };
 
 struct Answer {
   std::string title;
@@ -37,7 +37,8 @@ using Transport =
 
 constexpr int transportError(Status status) { return -static_cast<int>(status); }
 
-Status wikipedia(const Transport& send, const std::string& query, const char* languageTag, Answer& answer);
+Status wikipedia(const Transport& send, const std::string& query, const char* book, const char* languageTag,
+                 Answer& answer);
 Status explain(const Transport& send, const Passage& passage, const char* language, const std::string& key,
                const std::string& model, Answer& answer);
 

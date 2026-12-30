@@ -31,7 +31,7 @@ static const Transport fake = [](const char*, const std::string& url, const Head
 static Status wiki(std::deque<Reply> script, Answer& answer, const std::string& query = "caf\xC3\xA9 & tea") {
   replies = std::move(script);
   urls.clear();
-  return wikipedia(fake, query, "pt-BR", answer);
+  return wikipedia(fake, query, "The Picture of Dorian Gray: A Novel", "pt-BR", answer);
 }
 
 static Status ask(Reply reply, Answer& answer) {
@@ -58,6 +58,14 @@ int main() {
   assert(wiki({{429, ""}}, a) == Status::Busy);
   assert(wiki({{transportError(Status::Cancelled), ""}}, a) == Status::Cancelled);
   assert(wiki({{transportError(Status::LowMemory), ""}}, a) == Status::LowMemory);
+
+  const Reply novel{200,
+                    R"json({"type":"standard","title":"The Picture of Dorian Gray (novel)","extract":"A novel."})json"};
+  assert(wiki({novel}, a, "Basil Hallward") == Status::OnlyBook);
+  assert(wiki({novel}, a, "the picture of Dorian Gray") == Status::Ok);
+  assert(wiki({{200, R"({"type":"disambiguation","title":"Sibyl Vane","extract":"x"})"},
+               {200, R"({"query":{"pages":[{"index":1,"title":"The Picture of Dorian Gray","extract":"A novel."}]}})"}},
+              a, "Sibyl Vane") == Status::OnlyBook);
 
   assert(ask({200, R"({"candidates":[{"content":{"parts":[{"text":"hidden","thought":true},{"text":"**To"},)"
                    R"({"text":" die.**\n"}]}}]})"},

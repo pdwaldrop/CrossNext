@@ -413,8 +413,8 @@ int main(int argc, char** argv) {
         const auto area = dictionaryui::overlayLayout(c.device, fui::makeRect(120, 150, 80, 24));
         dictionaryui::buildOverlay(c.screen, area, model, work);
         CHECK(c.has(dictionaryui::Close) && c.has(dictionaryui::Previous) && c.has(dictionaryui::Next));
-        CHECK(c.has(dictionaryui::Wikipedia) == bool(online & 1));
-        CHECK(c.has(dictionaryui::Explain) == bool(online & 2));
+        CHECK(c.has(dictionaryui::Online, dictionaryui::Wikipedia) == bool(online & 1));
+        CHECK(c.has(dictionaryui::Online, dictionaryui::Explain) == bool(online & 2));
         save(c, "dictionary-overlay", online);
       }
       for (auto kind : {toolsui::Kind::Clock, toolsui::Kind::Calendar, toolsui::Kind::Counter}) {
