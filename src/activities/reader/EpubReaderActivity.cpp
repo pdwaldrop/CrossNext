@@ -68,6 +68,7 @@
 #include "apps_local/bookorbit/BookOrbitStats.h"
 #include "apps_local/bookorbit/BookOrbitStatsPull.h"
 #include "apps_local/bookprep/OpenedBookPreparationActivity.h"
+#include "apps_local/lookup/NearbyText.h"
 #include "apps_local/power/FrontlightSchedule.h"
 #include "apps_local/readertext/BookSearchActivity.h"
 #include "apps_local/readertext/BookTextPreferences.h"
@@ -458,6 +459,31 @@ void EpubReaderActivity::openDictionaryWordSelect() {
   startClipSelection(-1, -1, ClipSelectionActivity::Mode::Lookup);
 }
 
+std::string EpubReaderActivity::textBefore(const int page, const uint32_t offset) {
+  constexpr size_t MAX_BYTES = 1200;
+  std::string text;
+  for (int n = std::max(0, page - 1);
+       section && n < section->pageCount && (n < page || (n == page && offset != UINT32_MAX)); ++n) {
+    const auto loaded = section->loadPage(n);
+    if (!loaded) continue;
+    std::vector<onlinelookup::NearbyWord> words;
+    for (const auto& element : loaded->elements) {
+      if (element->getTag() != TAG_PageLine) continue;
+      const auto* block = static_cast<const PageLine&>(*element).getBlock();
+      if (!block || !block->valid()) continue;
+      for (uint16_t i = 0; i < block->wordCount(); ++i) {
+        const auto range = block->wordSourceRange(i);
+        if (range.start < offset)
+          words.push_back({range.start, range.end, block->wordText(i), block->wordHasDiscretionaryHyphen(i),
+                           block->wordStartsParagraph(i)});
+      }
+    }
+    onlinelookup::appendWords(words, text);
+  }
+  onlinelookup::keepTail(text, MAX_BYTES);
+  return text;
+}
+
 void EpubReaderActivity::startClipSelection(const int initialX, const int initialY,
                                             const ClipSelectionActivity::Mode mode) {
   std::optional<RenderLock> lock;
@@ -583,6 +609,12 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
         requestUpdate();
         return;
       }
+      lookup->setReadingPosition(
+          {clampPercent(static_cast<int>(
+               epub->calculateProgress(spineIndex, static_cast<float>(startPage + 1) / section->pageCount) * 100.0f)),
+           [this, spineIndex, startPage, offset = clipping.startOffset] {
+             return currentSpineIndex == spineIndex ? textBefore(startPage, offset) : std::string();
+           }});
       startActivityForResult(std::move(lookup), [this](const ActivityResult&) { requestUpdate(); });
       return;
     }

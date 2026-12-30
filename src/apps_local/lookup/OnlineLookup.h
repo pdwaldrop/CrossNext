@@ -19,6 +19,15 @@ struct Passage {
   const std::string& selection;
   const char* sentence;
   const char* book;
+  const char* author;
+  const char* chapter;
+  const std::string& nearby;
+  int percent;
+};
+
+struct ReadingPosition {
+  int percent = 0;
+  std::function<std::string()> nearby;
 };
 
 using Headers = std::vector<std::pair<const char*, std::string>>;

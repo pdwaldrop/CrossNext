@@ -9,6 +9,7 @@
 #include <string>
 
 #include "activities/Activity.h"
+#include "apps_local/lookup/OnlineLookup.h"
 #include "apps_local/words/VocabularyStorage.h"
 #include "util/Dictionary.h"
 
@@ -38,6 +39,7 @@ class DictionaryWordSelectActivity final : public Activity {
     if (dictionary) std::snprintf(dictionaryName, sizeof(dictionaryName), "%s", dictionary);
   }
 
+  void setReadingPosition(onlinelookup::ReadingPosition value) { position = std::move(value); }
   void onEnter() override;
   void loop() override;
   void render(RenderLock&&) override;
@@ -53,6 +55,7 @@ class DictionaryWordSelectActivity final : public Activity {
   int fontId = 0;
 
   std::string lookupText;
+  onlinelookup::ReadingPosition position;
   std::unique_ptr<vocabulary::Context> source;
   std::string sourceLanguage;
   const bool captureRequested;

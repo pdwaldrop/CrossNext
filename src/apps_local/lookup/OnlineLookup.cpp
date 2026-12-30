@@ -85,14 +85,26 @@ Status explain(const Transport& send, const Passage& passage, const char* langua
   JsonDocument doc;
   doc["systemInstruction"]["parts"][0]["text"] =
       std::string(
-          "You help someone who is reading a book. Say what the selected text means in its sentence. If it is in "
-          "another language, translate it first. If it names or alludes to a person, place, event or work, say briefly "
-          "what that is. Never reveal later events in the book. Use plain text without Markdown, at most 80 words, "
-          "written in ") +
+          "You help someone who is reading a book. Say what the selected text means in its sentence and at this point "
+          "in "
+          "the story. If it is in another language, translate it first. If it names or alludes to a person, place, "
+          "event or work, say briefly what that is. You may use what you know of the book, but only up to the reader's "
+          "position. Never reveal or hint at anything that comes later. If you are not sure, say so. Use plain text "
+          "without Markdown, at most 80 words, written in ") +
       language + ".";
+  std::string prompt;
+  const auto add = [&prompt](const char* label, const char* value) {
+    if (*value) prompt.append(label).append(value) += '\n';
+  };
+  add("Book: ", passage.book);
+  add("Author: ", passage.author);
+  add("Chapter: ", passage.chapter);
+  add("Reader's position: ", (std::to_string(passage.percent) + "% of the book").c_str());
+  add("Text just before: ", passage.nearby.c_str());
+  add("Sentence: ", passage.sentence);
+  prompt.append("Selected text: ").append(passage.selection);
   doc["contents"][0]["role"] = "user";
-  doc["contents"][0]["parts"][0]["text"] = std::string("Book: ") + passage.book + "\nSentence: " + passage.sentence +
-                                           "\nSelected text: " + passage.selection;
+  doc["contents"][0]["parts"][0]["text"] = prompt;
   std::string request;
   serializeJson(doc, request);
 

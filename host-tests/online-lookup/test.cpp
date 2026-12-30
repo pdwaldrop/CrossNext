@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <deque>
 
+#include "apps_local/lookup/NearbyText.h"
 #include "apps_local/lookup/OnlineLookup.h"
 
 using namespace onlinelookup;
@@ -36,7 +37,8 @@ static Status wiki(std::deque<Reply> script, Answer& answer, const std::string& 
 static Status ask(Reply reply, Answer& answer) {
   replies = {std::move(reply)};
   const std::string selection = "kick the \"bucket\"";
-  return explain(fake, {selection, "He will kick the \"bucket\".", "Book"}, "English", "key", "some-model", answer);
+  return explain(fake, {selection, "He will kick the \"bucket\".", "Book", "", "Two", "He was ill.", 43}, "English",
+                 "key", "some-model", answer);
 }
 
 int main() {
@@ -71,5 +73,21 @@ int main() {
   assert(ask({404, "{}"}, a) == Status::ModelMissing);
   assert(ask({429, "{}"}, a) == Status::Busy);
   assert(ask({503, "{}"}, a) == Status::Busy);
+  assert(sentBody.find(
+             R"(Book: Book\nChapter: Two\nReader's position: 43% of the book\nText just before: He was ill.\n)") !=
+         std::string::npos);
+
+  std::vector<NearbyWord> words{{9, 13, "tion", false, false},
+                                {0, 3, "One", false, true},
+                                {4, 9, "defini-", true, false},
+                                {14, 17, "two", false, true},
+                                {17, 18, ".", false, false}};
+  std::string text;
+  appendWords(words, text);
+  assert(text == "One definition\ntwo.");
+  keepTail(text, 100);
+  assert(text.size() == 19);
+  keepTail(text, 8);
+  assert(text == "two.");
   puts("PASS online lookup");
 }

@@ -10,6 +10,7 @@
 
 #include "activities/Activity.h"
 #include "apps_local/bookorbit/BookOrbit.h"
+#include "apps_local/lookup/OnlineLookup.h"
 #include "apps_local/words/DictionaryScreen.h"
 #include "apps_local/words/VocabularyStorage.h"
 #include "components/OptionPopup.h"
@@ -36,7 +37,7 @@ class DictionaryDefinitionActivity final : public Activity, protected UiAppHost 
         captureNotice(captureNotice) {}
 
   void enableLookup(Dictionary& dictionary, const std::string& query);
-  void offerOnline(std::string text, bool defined);
+  void offerOnline(std::string text, bool defined, onlinelookup::ReadingPosition reached);
   void onEnter() override;
   void onExit() override;
   void loop() override;
@@ -100,6 +101,7 @@ class DictionaryDefinitionActivity final : public Activity, protected UiAppHost 
   View view = View::Definition;
   bool hasDefinition = true;
   std::string selection;
+  onlinelookup::ReadingPosition position;
   bookorbit::SyncConnection wifi;
   OptionPopup actionPopup;
   std::string pendingWord;

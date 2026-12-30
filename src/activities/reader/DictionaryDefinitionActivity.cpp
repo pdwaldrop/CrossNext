@@ -18,7 +18,6 @@
 #include "CrossPointSettings.h"
 #include "HapticFeedback.h"
 #include "apps_local/lookup/LookupSettings.h"
-#include "apps_local/lookup/OnlineLookup.h"
 #include "apps_local/ui/PixelMenuTheme.h"
 #include "apps_local/words/DictionaryHtml.h"
 #include "components/UITheme.h"
@@ -571,8 +570,10 @@ void DictionaryDefinitionActivity::enableLookup(Dictionary& dictionary, const st
   memcpy(currentQuery, query.c_str(), query.size() + 1);
 }
 
-void DictionaryDefinitionActivity::offerOnline(std::string text, const bool defined) {
+void DictionaryDefinitionActivity::offerOnline(std::string text, const bool defined,
+                                               onlinelookup::ReadingPosition reached) {
   selection = std::move(text);
+  position = std::move(reached);
   hasDefinition = defined;
   if (!defined) view = View::Missing;
 }
@@ -618,10 +619,17 @@ void DictionaryDefinitionActivity::lookUpOnline(const bool explain) {
     WifiPowerSaveGuard awake;
     const auto send = onlinelookup::httpTransport(cancelled);
     const auto& settings = onlinelookup::Settings::get();
-    const auto status =
-        explain ? onlinelookup::explain(send, {selection, source ? source->sentence : "", source ? source->book : ""},
-                                        I18N.getLanguageName(I18N.getLanguage()), settings.key, settings.model, answer)
-                : onlinelookup::wikipedia(send, selection, LANGUAGE_TAGS[static_cast<int>(I18N.getLanguage())], answer);
+    auto status = Status::Failed;
+    if (explain) {
+      const std::string nearby = position.nearby ? position.nearby() : std::string();
+      status =
+          onlinelookup::explain(send,
+                                {selection, source ? source->sentence : "", source ? source->book : "",
+                                 source ? source->author : "", source ? source->chapter : "", nearby, position.percent},
+                                I18N.getLanguageName(I18N.getLanguage()), settings.key, settings.model, answer);
+    } else {
+      status = onlinelookup::wikipedia(send, selection, LANGUAGE_TAGS[static_cast<int>(I18N.getLanguage())], answer);
+    }
     ok = status == Status::Ok;
     message = status == Status::NotFound       ? StrId::STR_DICT_NOT_FOUND
               : status == Status::KeyRejected  ? StrId::STR_AI_KEY_REJECTED

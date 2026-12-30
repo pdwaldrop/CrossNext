@@ -91,7 +91,7 @@ void DictionaryWordSelectActivity::performLookup() {
       activity->showOverPage(std::move(page), fontId, marginLeft, marginTop, selection);
     }
     if (ok) activity->enableLookup(dict, lookupText);
-    activity->offerOnline(lookupText, found);
+    activity->offerOnline(lookupText, found, std::move(position));
     if (source) {
       source->purpose = translate ? vocabulary::Purpose::Language : vocabulary::Purpose::Vocabulary;
       if (!vocabulary::copy(source->surface, sizeof(source->surface), lookupText.c_str())) source->surface[0] = 0;
