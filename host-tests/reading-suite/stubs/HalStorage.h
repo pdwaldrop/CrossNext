@@ -165,6 +165,10 @@ class HalStorage {
     testStorage.files.insert(std::move(node));
     return true;
   }
+  bool replaceFile(const char* from, const char* to) {
+    remove(to);
+    return rename(from, to);
+  }
   bool readFileToString(const char*, const std::string& path, size_t cap, std::string& out) {
     const auto it = testStorage.files.find(path);
     if (it == testStorage.files.end() || it->second.size() > cap) return false;

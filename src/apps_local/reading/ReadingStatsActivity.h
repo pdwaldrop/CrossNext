@@ -9,6 +9,7 @@
 #include "PeriodBookPage.h"
 #include "ReadingCompletionIndex.h"
 #include "ReadingStatsCloud.h"
+#include "ReadingStatsElsewhere.h"
 #include "ReadingStatsProjection.h"
 #include "ReadingStatsScreens.h"
 #include "ReadingStatsStore.h"
@@ -75,6 +76,13 @@ class ReadingStatsActivity final : public Activity {
   void back();
   void importHistory();
   void loadCloud();
+  void openElsewhere();
+  void mergeElsewhereThrough(int day);
+  void mergeElsewhere();
+  void dropFinishedRecents();
+  bool pullsStats = false;
+  uint32_t elsewhereDay = 0;
+  std::unique_ptr<readingstats::Elsewhere> elsewhere;
   int bookTotal() const;
   uint32_t listedFinished = 0, listedCloudFinished = 0, listedCloudRecent = 0, cloudBookOrdinal = 0;
   bool cloudListedKnown = false;

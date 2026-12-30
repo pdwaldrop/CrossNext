@@ -201,6 +201,16 @@ void PeriodStats::add(const Record& r) {
     if (length > 0) hours[n] = sum(hours[n], static_cast<uint64_t>(length));
   }
 }
+void PeriodStats::addElsewhere(const Record& day) {
+  const auto before = seconds;
+  const auto ownSessions = sessions;
+  uint64_t ownHours[6];
+  std::memcpy(ownHours, hours, sizeof(hours));
+  add(day);
+  sessions = ownSessions;
+  std::memcpy(hours, ownHours, sizeof(hours));
+  elsewhereSeconds += seconds - before;
+}
 int PeriodStats::daysReadThrough(int day) const {
   int count = 0;
   for (int n = 0; n <= std::min(annual ? 365 : 30, std::min(day, last) - first); ++n)
@@ -332,6 +342,12 @@ void Summary::add(const Record& r) {
     lastReadDay = end;
     longest = std::max(longest, run);
   }
+}
+void Summary::addElsewhere(const Record& day) {
+  const auto ownSessions = sessions;
+  add(day);
+  sessions = ownSessions;
+  elsewhereSeconds += day.seconds;
 }
 uint32_t Summary::onDay(int day) const {
   const int n = anchorDay - day;

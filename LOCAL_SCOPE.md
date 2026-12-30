@@ -917,6 +917,10 @@ holds the account, the journal offset after the last accepted session and a
 fingerprint of that session. A missing or mismatched checkpoint sends the
 journal again, which BookOrbit deduplicates.
 
+The opt-in statistics pull reads finished books and daily totals from BookOrbit's
+KOReader catalog into `/.crosspoint/reading-history/elsewhere.bin`. Reading Stats
+adds that file to the journal while scanning and never writes it to the journal.
+
 The opt-in highlight upload sends saved quotes to BookOrbit's KOReader annotation
 exchange with KOReader positions. A `.bookorbit` file beside each clipping store
 holds the account and the fingerprints of its accepted quotes. It moves and is

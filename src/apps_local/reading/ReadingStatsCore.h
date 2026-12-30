@@ -63,7 +63,9 @@ struct Summary {
   int anchorDay = 0;
   int lastReadDay = 0;
   uint32_t run = 0, longest = 0;
+  uint64_t elsewhereSeconds = 0;
   void add(const Record& record);
+  void addElsewhere(const Record& day);
   uint32_t onDay(int day) const;
   uint32_t currentStreak(int today) const;
   uint32_t daysRead() const;
@@ -90,7 +92,9 @@ struct PeriodStats {
   uint32_t currentStreak(int today) const;
   uint32_t longestStreakThrough(int day) const;
   Streak consistency;
+  uint64_t elsewhereSeconds = 0;
   void add(const Record& record);
+  void addElsewhere(const Record& day);
 };
 int weekStart(int day, bool sunday);
 int isoWeek(int day);

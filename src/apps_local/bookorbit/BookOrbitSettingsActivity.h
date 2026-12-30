@@ -20,6 +20,7 @@ class SettingsActivity final : public UiListActivity {
     SyncOnSleep,
     SyncOnWake,
     SyncStats,
+    PullStats,
     SyncHighlights,
     SyncNow,
     Count

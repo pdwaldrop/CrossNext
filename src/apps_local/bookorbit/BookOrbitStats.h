@@ -6,7 +6,8 @@
 
 namespace readingstats {
 class Repository;
-}
+struct Record;
+}  // namespace readingstats
 
 namespace bookorbit {
 
@@ -16,6 +17,8 @@ UploadResult uploadSessions(readingstats::Repository& journal, const UploadTarge
                             const std::function<bool()>& cancelled);
 
 UploadResult syncReadingStats(const Store& account, const std::function<bool()>& cancelled);
+
+uint64_t uploadedThrough(readingstats::Repository& journal, readingstats::Record& scratch, uint64_t account);
 
 void forgetUploadedSessions();
 

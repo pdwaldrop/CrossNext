@@ -6,6 +6,9 @@
 #include <TrustedTime.h>
 #include <WiFi.h>
 
+#include "../bookorbit/BookOrbit.h"
+#include "../bookorbit/BookOrbitStats.h"
+#include "../bookorbit/BookOrbitStatsPull.h"
 #include "../ui/PixelMenuTheme.h"
 #include "DevMode.h"
 #include "ReadingStatsStore.h"
@@ -19,6 +22,7 @@ using readingstats::cloud::Result;
 namespace fui = freeink::ui;
 void ReadingStatsSyncActivity::onEnter() {
   Activity::onEnter();
+  fromBookOrbit = !fromCrossInk && bookorbit::Store::get().pullsStats();
   toybox::ensureFonts(renderer);
   requestUpdate();
 }
@@ -60,6 +64,23 @@ const char* ReadingStatsSyncActivity::message() const {
         return tr(STR_MEMORY_ERROR);
       default:
         return tr(STR_READING_STORAGE_ERROR);
+    }
+  }
+  if (fromBookOrbit) {
+    switch (result) {
+      case Result::Idle:
+      case Result::Busy:
+        return tr(STR_BOOKORBIT_PULL_HELP);
+      case Result::Success:
+        return tr(STR_BOOKORBIT_PULL_DONE);
+      case Result::Unsupported:
+        return tr(STR_BOOKORBIT_PULL_OLD);
+      case Result::Cancelled:
+        return tr(STR_CANCEL);
+      case Result::LowMemory:
+        return tr(STR_MEMORY_ERROR);
+      default:
+        return tr(STR_READING_SYNC_FAILED);
     }
   }
   if (phase == Phase::Progress && result != Result::Idle && result != Result::Busy && result != Result::Success)
@@ -132,7 +153,7 @@ void ReadingStatsSyncActivity::start() {
     phase = Phase::UploadStats;
   }
   cancelFlag = false;
-  if (!KOREADER_STORE.hasCredentials()) {
+  if (!fromBookOrbit && !KOREADER_STORE.hasCredentials()) {
     RenderLock lock;
     result = Result::NoCredentials;
     ready = false;
@@ -169,6 +190,13 @@ void ReadingStatsSyncActivity::start() {
   });
 }
 void ReadingStatsSyncActivity::beginDownload() {
+  if (fromBookOrbit) {
+    RenderLock lock;
+    result = Result::Busy;
+    ready = false;
+    requestUpdate();
+    return;
+  }
   uploader = makeUniqueNoThrow<readingstats::cloud::Uploader>();
   if (!uploader) {
     LOG_ERR("STATS-SYNC", "OOM: upload workspace");
@@ -281,6 +309,21 @@ void ReadingStatsSyncActivity::loop() {
       return;
     }
     WifiPowerSaveGuard power;
+    if (fromBookOrbit) {
+      const auto& account = bookorbit::Store::get();
+      const auto cancelled = [this] { return cancelRequest(this); };
+      // BookOrbit serves its totals from a short cache, so they are read before anything new is sent.
+      auto pulled = bookorbit::pullReadingStats(account, cancelled);
+      if (pulled == bookorbit::UploadResult::Done) pulled = bookorbit::syncReadingStats(account, cancelled);
+      RenderLock lock;
+      result = pulled == bookorbit::UploadResult::Done          ? Result::Success
+               : pulled == bookorbit::UploadResult::Cancelled   ? Result::Cancelled
+               : pulled == bookorbit::UploadResult::Unsupported ? Result::Unsupported
+                                                                : Result::NetworkError;
+      ready = false;
+      requestUpdate();
+      return;
+    }
     Result next = Result::Busy;
     uint32_t count = 0;
     switch (phase) {
@@ -376,7 +419,8 @@ void ReadingStatsSyncActivity::render(RenderLock&&) {
   model.message = message();
   model.books = books;
   model.progress = phase == Phase::Progress;
-  model.setup = !fromCrossInk && (!KOREADER_STORE.hasCredentials() || result == Result::AuthFailed);
+  model.setup = !fromCrossInk && !fromBookOrbit && (!KOREADER_STORE.hasCredentials() || result == Result::AuthFailed);
+  if (fromBookOrbit) model.title = tr(STR_BOOKORBIT);
   if (fromCrossInk) {
     model.title = tr(STR_CROSSINK_HISTORY);
     model.headline = tr(STR_CROSSINK_HISTORY);

@@ -167,6 +167,14 @@ UploadResult uploadSessions(readingstats::Repository& journal, const UploadTarge
   return UploadResult::Done;
 }
 
+uint64_t uploadedThrough(readingstats::Repository& journal, readingstats::Record& scratch, uint64_t account) {
+  Checkpoint checkpoint;
+  const bool valid =
+      loadCheckpoint(checkpoint) && checkpoint.account == account && resume(journal, scratch, checkpoint);
+  journal.close();
+  return valid ? checkpoint.offset : JOURNAL_START;
+}
+
 void forgetUploadedSessions() {
   if (Storage.exists(CHECKPOINT) && !Storage.remove(CHECKPOINT))
     LOG_ERR("ORBIT", "Could not clear statistics checkpoint");

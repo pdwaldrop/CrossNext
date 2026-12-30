@@ -2,6 +2,7 @@
 
 #include <HalMemory.h>
 #include <HalStorage.h>
+#include <LibraryFormat.h>
 #include <Logging.h>
 #include <MD5Builder.h>
 #include <ObfuscationUtils.h>
@@ -86,6 +87,11 @@ void Store::setUrl(std::string value) {
   url = std::move(value);
 }
 
+uint64_t Store::accountId() const {
+  const std::string identity = url + '\n' + username;
+  return library::clixPathHash(identity.data(), identity.size());
+}
+
 bool Store::setAuthenticated(const bool verified) {
   const bool wasVerified = authenticationVerified;
   authenticationVerified = verified && configured();
@@ -103,6 +109,7 @@ void Store::toJson(JsonDocument& doc) const {
   doc["syncOnWake"] = syncOnWake;
   doc["syncStats"] = syncStats;
   doc["syncHighlights"] = syncHighlights;
+  doc["pullStats"] = pullStats;
 }
 
 bool Store::fromJson(JsonVariantConst doc) {
@@ -120,6 +127,7 @@ bool Store::fromJson(JsonVariantConst doc) {
   syncOnWake = doc["syncOnWake"] | false;
   syncStats = doc["syncStats"] | false;
   syncHighlights = doc["syncHighlights"] | false;
+  pullStats = doc["pullStats"] | false;
   return true;
 }
 

@@ -6,8 +6,10 @@
 #include <RecentBooksStore.h>
 
 #include <algorithm>
+#include <climits>
 #include <cstring>
 
+#include "../bookorbit/BookOrbit.h"
 #include "../ui/PixelMenuTheme.h"
 #include "CrossInkStatsImport.h"
 #include "ReadingGoal.h"
@@ -43,7 +45,9 @@ void ReadingStatsActivity::onEnter() {
   readingstats::setPeriod(annualStats, readingstats::Period::Year, currentDay, SETTINGS.weekStartsSunday);
   summary.anchorDay = currentDay;
   finishedCapacity = pageSize;
-  if (!*initialBook && history != History::Local &&
+  pullsStats = !*initialBook && bookorbit::Store::get().pullsStats();
+  if (pullsStats) openElsewhere();
+  if (!*initialBook && !pullsStats && history != History::Local &&
       (readingstats::crossink::installed() || readingstats::cloud::Client::configured())) {
     cloud = makeUniqueNoThrow<readingstats::cloud::Reader>();
     if (!cloud) LOG_ERR("STATS", "OOM: imported history reader");
@@ -164,6 +168,12 @@ void ReadingStatsActivity::loadPage(int next) {
   if (filter == readingstats::BookFilter::Recent && recentCount < 0) {
     page = recentCount = 0;
     loading = beginScan() ? Load::Books : Load::Failed;
+  } else if (filter == readingstats::BookFilter::Finished && elsewhere) {
+    page = std::clamp(page, 0, std::max(0, (bookTotal() - 1) / pageSize));
+    while (count < pageSize &&
+           elsewhere->readFinished(page * pageSize + count, repository, record, finishedBooks[count]))
+      ++count;
+    loading = Load::Ready;
   } else if (filter == readingstats::BookFilter::Recent || (finishedPage == page && finishedCapacity == pageSize)) {
     if (filter == readingstats::BookFilter::Recent) {
       page = std::clamp(page, 0, std::max(0, (recentCount - 1) / pageSize));
@@ -347,6 +357,7 @@ void ReadingStatsActivity::scan() {
         }
         return;
       }
+      if (elsewhere) mergeElsewhere();
       const auto& streak = periodStats.consistency;
       if ((loading == Load::Period || loading == Load::Streak) && period == readingstats::Period::Month &&
           streak.first < streakPassFirst && streak.first > streak.minimumDay) {
@@ -358,7 +369,7 @@ void ReadingStatsActivity::scan() {
         return;
       }
       if (loading == Load::Anchor || loading == Load::Summary) {
-        if (loading == Load::Summary) summary.completed = listedFinished;
+        if (loading == Load::Summary) summary.completed = elsewhere ? elsewhere->finished() : listedFinished;
         summaryReady = true;
         annualReady = true;
         finishedPage = -1;
@@ -418,6 +429,10 @@ void ReadingStatsActivity::scan() {
         return;
       }
       case Load::Summary:
+        if (elsewhere) {
+          mergeElsewhereThrough(record.localDay);
+          elsewhere->add(record, repository.recordOffset());
+        }
         summary.add(record);
         annualStats.add(record);
         recordedYears.add(record);
@@ -471,6 +486,7 @@ void ReadingStatsActivity::scan() {
       case Load::Detail:
         if (!std::strcmp(detail.document, record.book.document)) {
           detail = record.book;
+          if (elsewhere) elsewhere->complete(detail);
           damaged |= repository.hadDamage();
           repository.close();
           loading = Load::Ready;
@@ -827,6 +843,7 @@ void ReadingStatsActivity::resetSelectedBook() {
   readingstats::setPeriod(dayStats, readingstats::Period::Day, displayedDay, SETTINGS.weekStartsSunday);
   readingstats::setPeriod(annualStats, readingstats::Period::Year, currentDay, SETTINGS.weekStartsSunday);
   listedFinished = 0;
+  if (elsewhere) openElsewhere();
   recordedYears = {};
   recentCount = count = page = 0;
   finishedPage = -1;
@@ -864,7 +881,7 @@ void ReadingStatsActivity::loop() {
     loadCloud();
     return;
   }
-  if (!*initialBook && readingstats::cloud::Client::configured() &&
+  if (!*initialBook && (pullsStats || readingstats::cloud::Client::configured()) &&
       mappedInput.wasLongPressed(MappedInputManager::Button::Right, 700)) {
     importHistory();
     return;
@@ -1106,7 +1123,8 @@ void ReadingStatsActivity::render(RenderLock&&) {
   model.bookDays = detailPage == DetailPage::Days ? &bookDays : nullptr;
   model.detail = details && (detailReset || detail.visibleInBookHistory()) ? &detail : nullptr;
   model.canResetBook = details && detailPage == DetailPage::Summary && source == readingstats::Source::Local &&
-                       loading == Load::Ready && readingstats::validDocument(detail.document);
+                       loading == Load::Ready && readingstats::validDocument(detail.document) &&
+                       (!elsewhere || detail.lastEpoch);
   model.resetting = resetState == ResetState::Working;
   model.bookOnly = *initialBook;
   model.periodFromPicker = periodFromPicker;
@@ -1128,7 +1146,7 @@ void ReadingStatsActivity::render(RenderLock&&) {
   model.failed = loading == Load::Failed;
   model.damaged = damaged;
   model.source = source;
-  model.syncAvailable = readingstats::crossink::installed() || readingstats::cloud::Client::configured();
+  model.syncAvailable = pullsStats || readingstats::crossink::installed() || readingstats::cloud::Client::configured();
   model.importedAvailable = cloudAvailable;
   model.importedActive = cloudAvailable ? combined->data().active : nullptr;
   model.importedAnchor = cloudAvailable ? combined->data().summary.anchorDay : 0;
@@ -1145,10 +1163,10 @@ int ReadingStatsActivity::bookTotal() const {
     if (!cloudAvailable) return 0;
     return filter == readingstats::BookFilter::Finished ? listedCloudFinished : listedCloudRecent;
   }
-  return filter == readingstats::BookFilter::Recent ? recentCount : listedFinished;
+  return filter == readingstats::BookFilter::Recent ? recentCount : elsewhere ? elsewhere->finished() : listedFinished;
 }
 void ReadingStatsActivity::importHistory() {
-  if (!readingstats::crossink::installed()) {
+  if (pullsStats || !readingstats::crossink::installed()) {
     syncHistory();
     return;
   }
@@ -1170,7 +1188,7 @@ void ReadingStatsActivity::importHistory() {
   requestUpdate();
 }
 void ReadingStatsActivity::syncHistory() {
-  if (*initialBook || !readingstats::cloud::Client::configured()) return;
+  if (*initialBook || (!pullsStats && !readingstats::cloud::Client::configured())) return;
   auto next = makeUniqueNoThrow<ReadingStatsSyncActivity>(renderer, mappedInput);
   if (!next) {
     LOG_ERR("STATS", "OOM: import activity");
@@ -1191,6 +1209,56 @@ void ReadingStatsActivity::syncHistory() {
       activityManager.goHome(HomeMenuItem::READING_STATS);
     }
   });
+}
+void ReadingStatsActivity::openElsewhere() {
+  elsewhereDay = 0;
+  elsewhere = makeUniqueNoThrow<readingstats::Elsewhere>();
+  if (!elsewhere) LOG_ERR("STATS", "OOM: reading elsewhere");
+  const auto records = repository.begin() ? repository.recordCount() : 0;
+  repository.close();
+  if (elsewhere && !elsewhere->open(bookorbit::Store::get().accountId(), records)) elsewhere.reset();
+}
+void ReadingStatsActivity::mergeElsewhereThrough(int day) {
+  for (; elsewhereDay < elsewhere->dayCount(); ++elsewhereDay) {
+    const auto reading = elsewhere->dayAt(elsewhereDay);
+    if (reading.localDay > day) return;
+    summary.addElsewhere(reading);
+    annualStats.addElsewhere(reading);
+    recordedYears.add(reading);
+    if (clockKnown) dayStats.addElsewhere(reading);
+  }
+}
+void ReadingStatsActivity::mergeElsewhere() {
+  if (loading == Load::Summary) {
+    mergeElsewhereThrough(INT_MAX);
+    summary.longest = std::max(summary.longest, elsewhere->longestStreak());
+    elsewhere->finishScan(recordedYears);
+    elsewhere->countFinished(annualStats);
+    elsewhere->countFinished(dayStats);
+  }
+  if (loading == Load::Summary || (loading == Load::Books && filter == readingstats::BookFilter::Recent))
+    dropFinishedRecents();
+  auto* stats = loading == Load::Day      ? &dayStats
+                : loading == Load::Annual ? &annualStats
+                : loading == Load::Period ? &periodStats
+                                          : nullptr;
+  if (stats || loading == Load::Streak)
+    for (uint32_t n = elsewhere->dayCount(); n--;) {
+      const auto reading = elsewhere->dayAt(n);
+      if (stats)
+        stats->addElsewhere(reading);
+      else
+        periodStats.consistency.add(reading);
+    }
+  if (stats) elsewhere->countFinished(*stats);
+}
+void ReadingStatsActivity::dropFinishedRecents() {
+  int kept = 0;
+  for (int n = 0; n < recentCount; ++n) {
+    record.book = books[n];
+    if (!elsewhere->complete(record.book)) books[kept++] = books[n];
+  }
+  recentCount = kept;
 }
 void ReadingStatsActivity::loadCloud() {
   const bool crossink =

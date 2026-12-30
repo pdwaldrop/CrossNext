@@ -20,6 +20,7 @@ class ReadingStatsSyncActivity final : public Activity {
  private:
   readingstats::cloud::Client client;
   bool fromCrossInk = false;
+  bool fromBookOrbit = false;
   std::unique_ptr<readingstats::crossink::Importer> crossink;
   char importCounts[128]{};
   std::unique_ptr<readingstats::cloud::Importer> importer;

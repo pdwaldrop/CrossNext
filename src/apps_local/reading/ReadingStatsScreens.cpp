@@ -301,7 +301,9 @@ void summary(Context& s, fui::Rect r, const Model& m) {
   const bool finishedKnown = !lifetimeMetrics || m.annualFinishedKnown;
   const bool timeKnown = !annual || m.annualKnown;
   const uint64_t seconds = annual ? year->seconds : v.seconds;
-  const uint64_t metricSeconds = lifetimeMetrics ? v.seconds : seconds;
+  const uint64_t metricSeconds = lifetimeMetrics ? v.seconds
+                                 : annual        ? seconds - year->elsewhereSeconds
+                                                 : seconds - v.elsewhereSeconds;
   const uint64_t pages = annual && !lifetimeMetrics ? year->pages : v.pages;
   const uint32_t sessions = annual && !lifetimeMetrics ? year->sessions : v.sessions;
   const auto average = sessions ? metricSeconds / sessions : 0;
@@ -706,7 +708,8 @@ void periodDetails(Context& s, fui::Rect r, const Model& m) {
   const int days = v.daysReadThrough(through);
   const auto fourth = fui::makeRect(cards.x + w + gap, cards.y + h + gap, w, h);
   if (m.period == readingstats::Period::Day)
-    timeMetric(s, fourth, tr(STR_READING_AVERAGE), v.sessions ? v.seconds / v.sessions : 0, true);
+    timeMetric(s, fourth, tr(STR_READING_AVERAGE), v.sessions ? (v.seconds - v.elsewhereSeconds) / v.sessions : 0,
+               true);
   else {
     std::snprintf(label, sizeof(label), m.period == readingstats::Period::Week ? "%d / 7" : "%d", days);
     metric(s, fourth, tr(STR_READING_DAYS), label, statsart::calendar);
