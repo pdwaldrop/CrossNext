@@ -1,6 +1,7 @@
 #include "OnlineLookup.h"
 
 #include <ArduinoJson.h>
+#include <LibraryText.h>
 
 #include <algorithm>
 #include <cctype>
@@ -8,8 +9,6 @@
 #include <cstring>
 #include <initializer_list>
 #include <string_view>
-
-#include "../wikipedia/WikipediaFold.h"
 
 namespace onlinelookup {
 namespace {
@@ -46,11 +45,7 @@ void trimEnd(std::string& text) {
 }
 
 std::string plainTitle(const std::string_view title) {
-  const auto main = title.substr(0, title.find_first_of(":;("));
-  std::string plain(main.size(), '\0');
-  size_t length = 0;
-  wikipedia::foldTitle(main.data(), main.size(), plain.data(), plain.size(), &length);
-  plain.resize(length);
+  auto plain = library::fold(title.substr(0, title.find_first_of(":;(")));
   std::erase_if(plain, [](const unsigned char c) { return c < 0x80 && !std::isalnum(c); });
   return plain;
 }
@@ -139,19 +134,6 @@ bool isLongerName(const std::string& query, const std::string& title) {
   return last != std::string::npos && std::isupper(static_cast<unsigned char>(query[0])) &&
          std::isupper(static_cast<unsigned char>(query[last + 1])) && title.starts_with(query + ' ') &&
          title[query.size() + 1] != '(';
-}
-
-// "His wife Valencia" is not the city.
-bool isPlaceForPerson(const std::string& name, const std::string_view sentence, const std::string& text) {
-  auto before = sentence.substr(0, std::min(sentence.find(name), sentence.size()));
-  if (before.size() == sentence.size() || !before.ends_with(' ')) return false;
-  before.remove_suffix(1);
-  before.remove_prefix(before.rfind(' ') + 1);
-  constexpr std::string_view RELATIVES[] = {"wife",   "husband", "son",   "daughter", "brother", "sister", "mother",
-                                            "father", "aunt",    "uncle", "cousin",   "nephew",  "niece"};
-  return std::find(std::begin(RELATIVES), std::end(RELATIVES), before) != std::end(RELATIVES) &&
-         opensWith(text, {"capital", "city", "town", "village", "country", "state of", "river", "region", "province",
-                          "municipality", "island"});
 }
 
 // Bands and songs named after a character mention the book too.
@@ -300,8 +282,7 @@ Status wikipedia(const Transport& send, const Passage& passage, const char* lang
   if (summary(query)) {
     if (isBookArticle(query, passage.book, answer.title)) return Status::OnlyBook;
     const bool wrongName = name && ((!isPluralOf(query, answer.title) && usesAsCommonWord(answer.text, query)) ||
-                                    isOtherSubject(query, answer.title, answer.text) ||
-                                    isPlaceForPerson(query, passage.sentence, answer.text));
+                                    isOtherSubject(query, answer.title, answer.text));
     if (!answer.text.empty() && !isListPage(answer.text) && !wrongName && !isLongerName(query, answer.title) &&
         !isNamesake(query, std::string(doc["description"] | "") + "\n" + answer.text))
       return Status::Ok;

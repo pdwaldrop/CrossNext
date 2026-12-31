@@ -129,9 +129,6 @@ int main() {
          Status::NotFound);
   assert(wiki({page("Patrician (ancient Rome)", "The patricians were ruling families.")}, a, "Patricians",
               "Those called Patricians.") == Status::Ok);
-  const auto valencia = page("Valencia", "Valencia is the capital of the Valencian Community.");
-  assert(wiki({valencia, none}, a, "Valencia", "To his wife Valencia for once.", "A B") == Status::NotFound);
-  assert(wiki({valencia}, a, "Valencia", "He flew to Valencia.") == Status::Ok);
   const Reply shores{
       200, R"({"query":{"pages":[{"index":1,"title":"Pine Knoll Shores, North Carolina","extract":"A town."}]}})"};
   assert(wiki({{404, "{}"}, shores}, a, "Pine Knoll", "At Pine Knoll.") == Status::NotFound);
