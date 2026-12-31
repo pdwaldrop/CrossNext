@@ -82,6 +82,7 @@ class DictionaryDefinitionActivity final : public Activity, protected UiAppHost 
   void showLookupMessage(StrId message);
 
   void lookUpOnline(bool explain);
+  void showAnswer(bool explain);
   bool canUseWikipedia() const;
   bool canExplain() const;
   const char* saveLabel() const;
@@ -102,6 +103,8 @@ class DictionaryDefinitionActivity final : public Activity, protected UiAppHost 
   View view = View::Definition;
   bool hasDefinition = true;
   dictionaryui::OnlineSource onlineSource = dictionaryui::Wikipedia;
+  std::array<onlinelookup::Answer, 2> answers;
+  std::string baseForm;
   std::string missingText;
   std::string selection;
   onlinelookup::ReadingPosition position;

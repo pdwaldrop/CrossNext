@@ -4,6 +4,7 @@
 #include <Epub/htmlEntities.h>
 #include <FontCacheManager.h>
 #include <GfxRenderer.h>
+#include <HalMemory.h>
 #include <I18n.h>
 #include <I18nPackKeys.h>
 #include <Logging.h>
@@ -181,6 +182,14 @@ void DictionaryDefinitionActivity::prepareDefinition() {
   // C-string font APIs below both see the whole definition.
   std::replace(definition.begin(), definition.end(), '\0', '\n');
   if (htmlDefinition) vocabulary::prepareDictionaryHtml(definition);
+  baseForm.clear();
+  if (lookupDictionary && (view == View::Definition || view == View::Recursed)) baseForm = lookupDictionary->baseForm();
+  if (baseForm.size() >= MAX_QUERY_BYTES) baseForm.clear();
+  if (!baseForm.empty()) {
+    char line[MAX_QUERY_BYTES + 96];
+    snprintf(line, sizeof(line), tr(STR_DICT_FORM_OF), (htmlDefinition ? "<u>" + baseForm + "</u>" : baseForm).c_str());
+    definition.insert(0, htmlDefinition ? "<p>" + std::string(line) + "</p>" : std::string(line) + "\n\n");
+  }
   definitionFontId = dictionaryFont(renderer, definition.c_str(), htmlDefinition);
   if (definitionFontId != SETTINGS.getReaderFontId()) LOG_INF("DICT", "Using Noto Serif for missing dictionary glyphs");
   const char* plainTextReason = nullptr;
@@ -462,6 +471,12 @@ void DictionaryDefinitionActivity::loop() {
       return;
     }
     if (area.body.contains(touch.touchX, touch.touchY)) {
+      if (currentPage == 0 && !baseForm.empty() &&
+          touch.touchY < area.body.y + renderer.getLineHeight(definitionFontId)) {
+        pendingWord = baseForm;
+        navigation = Navigation::Lookup;
+        return;
+      }
       turnPage(touch.touchX < area.body.x + area.body.width / 3 ? -1 : 1);
       return;
     }
@@ -606,6 +621,11 @@ const char* DictionaryDefinitionActivity::saveLabel() const {
 
 void DictionaryDefinitionActivity::lookUpOnline(const bool explain) {
   navigation = Navigation::None;
+  if (!answers[explain].text.empty()) {
+    RenderLock lock;
+    showAnswer(explain);
+    return;
+  }
   {
     RenderLock lock;
     showLookupMessage(StrId::STR_DICT_LOOKING_UP);
@@ -669,19 +689,29 @@ void DictionaryDefinitionActivity::lookUpOnline(const bool explain) {
     showLookupMessage(message);
     return;
   }
+  {
+    const HalMemory::PreferPsram external(0);
+    answers[explain] = {answer.title.c_str(), answer.text.c_str()};
+  }
+  showAnswer(explain);
+}
+
+void DictionaryDefinitionActivity::showAnswer(const bool explain) {
   if (view == View::Definition) {
     auto& previous = history[historyDepth++];
     memcpy(previous.query, currentQuery, sizeof(currentQuery));
     previous.page = currentPage;
   }
   view = View::Online;
-  headword = std::move(answer.title);
-  definition = std::move(answer.text);
+  headword = answers[explain].title;
+  definition = answers[explain].text;
   onlineSource = explain ? dictionaryui::Explain : dictionaryui::Wikipedia;
   htmlDefinition = false;
   noticeBrief = false;
+  lookupMessageVisible = false;
   prepareDefinition();
   resetUi();
+  requestUpdate();
 }
 
 void DictionaryDefinitionActivity::goBack() {

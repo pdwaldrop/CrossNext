@@ -83,6 +83,7 @@ IfoFacts readIfoFacts(const std::string& ifoPath) {
   if (n <= 0) return facts;
   buf[n] = '\0';
   facts.englishSource = strstr(buf, "bookname=English-") || strstr(buf, "bookname=Wiktionary English-") ||
+                        strstr(buf, "bookname=reader.dict EN\n") || strstr(buf, "bookname=reader.dict EN-") ||
                         strstr(buf, "lang_from=en\n") || strstr(buf, "lang_from=en\r");
   const char* line = strstr(buf, "idxoffsetbits");
   const char* eq = line ? strchr(line, '=') : nullptr;
@@ -394,8 +395,8 @@ bool Dictionary::openSynonyms(LookupSession& session) {
     }
   };
   openSidecar();
-  // Only look at the synonym index when an exact lookup misses. Large
-  // dictionaries can have much more synonym data than primary headwords.
+  // Built on the first lookup that needs it. Large dictionaries can have much
+  // more synonym data than primary headwords.
   if (session.synSampleCount == 0) {
     if (session.onIndexing) session.onIndexing(session.indexContext);
     if (buildSidecar(basePath + ".syn", basePath + ".sidx", SIDX_MAGIC, 4, [](void*) { delay(1); }, nullptr, nullptr))
@@ -518,7 +519,8 @@ DictLocation Dictionary::locateByOrdinal(LookupSession& session, uint32_t ordina
   return result;
 }
 
-DictLocation Dictionary::locateSynonym(LookupSession& session, const char* target, std::string* matchedHeadwordOut) {
+DictLocation Dictionary::locateSynonym(LookupSession& session, const char* target, std::string* matchedHeadwordOut,
+                                       const bool skipSame) {
   DictLocation result;
   if (!openSynonyms(session)) {
     result.readError = session.synFailed;  // false when there is simply no .syn
@@ -541,7 +543,11 @@ DictLocation Dictionary::locateSynonym(LookupSession& session, const char* targe
   uint8_t ordBytes[4];
   while (scan.readEntry(wordBuf, sizeof(wordBuf), ordBytes, sizeof(ordBytes))) {
     const int cmp = StringUtils::asciiCaseCmp(wordBuf, target);
-    if (cmp == 0) return locateByOrdinal(session, readBe32(ordBytes), matchedHeadwordOut);
+    if (cmp == 0) {
+      const auto location = locateByOrdinal(session, readBe32(ordBytes), matchedHeadwordOut);
+      if (skipSame && location.found && StringUtils::asciiCaseCmp(wordBuf, target) == 0) continue;
+      return location;
+    }
     if (cmp > 0) break;
   }
   return result;
@@ -730,6 +736,14 @@ std::string Dictionary::cleanWord(const char* word) {
   return result;
 }
 
+std::string Dictionary::findBaseForm(LookupSession& session, const char* word) {
+  std::string found;
+  const char* lemma = englishSource ? englishinflections::lemma(word) : nullptr;
+  if (lemma && locate(session, lemma, &found).found) return found;
+  if (!hasSyn || !locateSynonym(session, word, &found, true).found) return {};
+  return found;
+}
+
 void Dictionary::stemVariants(const std::string& word, std::vector<std::string>& out) {
   out.clear();
   out.reserve(12);
@@ -764,6 +778,7 @@ bool Dictionary::lookup(const char* word, std::string& definitionOut, std::strin
                         LookupResult* outResult, void (*onIndexing)(void*), void* context) {
   definitionOut.clear();
   matchedHeadwordOut.clear();
+  base.clear();
   const auto setResult = [outResult](LookupResult r) {
     if (outResult) *outResult = r;
   };
@@ -831,6 +846,8 @@ bool Dictionary::lookup(const char* word, std::string& definitionOut, std::strin
         std::rotate(begin + (text.end - text.start), begin + text.end - separator, begin + text.end);
         matchedHeadwordOut = std::move(preferred);
       }
+      if (StringUtils::asciiCaseCmp(matchedHeadwordOut.c_str(), cleaned.c_str()) == 0)
+        base = findBaseForm(session, cleaned.c_str());
       setResult(LookupResult::Found);
       return true;
     }

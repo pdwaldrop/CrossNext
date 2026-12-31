@@ -214,11 +214,24 @@ void irregularAndSpacingTests() {
   CHECK(dictionary.lookup("risen", meaning, headword));
   CHECK(meaning == "<p>ascender</p>" && headword == "rise");
   CHECK(dictionary.lookup("rose", meaning, headword));
-  CHECK(meaning == "<p>rosa</p>" && headword == "rose");
+  CHECK(meaning == "<p>rosa</p>" && headword == "rose" && dictionary.baseForm() == "rise");
+  CHECK(dictionary.lookup("rise", meaning, headword) && dictionary.baseForm().empty());
+  CHECK(dictionary.lookup("shook", meaning, headword) && dictionary.baseForm().empty());
+  const std::string named = "sametypesequence=h\nbookname=reader.dict EN\n";
+  testStorage.files["/test.ifo"] = {named.begin(), named.end()};
+  CHECK(dictionary.open("test") && dictionary.lookup("rose", meaning, headword) && dictionary.baseForm() == "rise");
   const std::string otherLanguage = "sametypesequence=h\nlang_from=de\n";
   testStorage.files["/test.ifo"] = {otherLanguage.begin(), otherLanguage.end()};
   CHECK(dictionary.open("test") && dictionary.buildIndex());
   CHECK(!dictionary.lookup("risen", meaning, headword));
+  CHECK(dictionary.lookup("rose", meaning, headword) && dictionary.baseForm().empty());
+  auto& syn = testStorage.files["/test.syn"];
+  for (const uint32_t ordinal : {1u, 2u}) {
+    syn.insert(syn.end(), {'r', 'o', 's', 'e', 0});
+    be32(syn, ordinal);
+  }
+  CHECK(dictionary.open("test") && dictionary.lookup("rose", meaning, headword));
+  CHECK(meaning == "<p>rosa</p>" && headword == "rose" && dictionary.baseForm() == "shake");
   const char* punctuated = "“Cataclysm”).”";
   const auto span = wordedges::trim(punctuated);
   CHECK(std::string(punctuated + span.first, span.end - span.first) == "Cataclysm");

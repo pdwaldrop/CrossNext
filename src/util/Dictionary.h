@@ -76,6 +76,9 @@ class Dictionary {
   bool lookup(const char* word, std::string& definitionOut, std::string& matchedHeadwordOut,
               LookupResult* outResult = nullptr, void (*onIndexing)(void*) = nullptr, void* context = nullptr);
 
+  // The word that the last word found is also a form of ("feel" for "felt"), or empty.
+  const std::string& baseForm() const { return base; }
+
   static std::string cleanWord(const char* word);
 
   static constexpr uint32_t MAX_DEFINITION_BYTES = 64 * 1024;
@@ -153,7 +156,10 @@ class Dictionary {
 
   // Bisect the .syn/.sidx synonym index for target; on a hit follow its ordinal
   // through locateByOrdinal(). Returns not-found when no .syn exists.
-  DictLocation locateSynonym(LookupSession& session, const char* target, std::string* matchedHeadwordOut);
+  // With skipSame, ignores synonyms that only differ from their headword in case.
+  DictLocation locateSynonym(LookupSession& session, const char* target, std::string* matchedHeadwordOut,
+                             bool skipSame = false);
+  std::string findBaseForm(LookupSession& session, const char* word);
 
   // One streaming pass over sourcePath writing a sampled-offset sidecar. Each
   // source entry is a NUL-terminated word followed by suffixBytes fixed bytes
@@ -188,6 +194,7 @@ class Dictionary {
   bool hasSyn = false;  // a <stem>.syn synonym index exists next to the .idx
   bool htmlDefinitions = false;
   bool englishSource = false;
+  std::string base;
 
   // Shared scan buffer: lookups are single-threaded and this avoids a
   // 256-byte array on the stack of every locate() call.
