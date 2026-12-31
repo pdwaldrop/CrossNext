@@ -59,6 +59,7 @@ class ClipSelectionActivity final : public Activity {
   int wordAt(int x, int y) const;
   int dragWordAt(int x, int y) const;
   bool selectionContains(int x, int y) const;
+  bool hyphenatedAcrossLines(int index) const;
   int nextPageStartIndexForTouchDrag() const;
   bool isWithinCurrentPageEndDwellSlop(int x, int y) const;
   void moveVertical(int direction);

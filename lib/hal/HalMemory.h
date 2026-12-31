@@ -26,4 +26,13 @@ class HalMemory {
   static HeapStats getDefaultHeap();
   static HeapStats getInternalHeap();
   static HeapStats getPsramHeap();
+
+  // While alive, sends all but the smallest allocations to PSRAM, so that Wi-Fi and TLS keep internal RAM.
+  class PreferPsram {
+   public:
+    PreferPsram();
+    ~PreferPsram();
+    PreferPsram(const PreferPsram&) = delete;
+    PreferPsram& operator=(const PreferPsram&) = delete;
+  };
 };

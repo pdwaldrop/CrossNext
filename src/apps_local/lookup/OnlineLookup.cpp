@@ -128,6 +128,18 @@ bool isBookArticle(const std::string& query, const char* book, const std::string
   return !plain.empty() && plain == plainTitle(book) && plain != plainTitle(query);
 }
 
+// People with a shared name are told apart by the book: Wikipedia articles on them often mention it.
+std::string searchFromBook(const std::string& name, const Passage& passage) {
+  std::string_view book = passage.book, author = passage.author;
+  book = book.substr(0, book.find_first_of(":;(\""));
+  while (book.ends_with(' ')) book.remove_suffix(1);
+  author = author.substr(0, author.find_first_of(",;&\""));
+  while (author.ends_with(' ')) author.remove_suffix(1);
+  author.remove_prefix(author.rfind(' ') + 1);
+  if (book.empty() || author.empty()) return {};
+  return "intitle:\"" + name + "\" \"" + std::string(book) + "\" " + std::string(author);
+}
+
 }  // namespace
 
 Status wikipedia(const Transport& send, const Passage& passage, const char* languageTag, Answer& answer) {
@@ -147,10 +159,12 @@ Status wikipedia(const Transport& send, const Passage& passage, const char* lang
         !isNamesake(query, std::string(doc["description"] | "") + "\n" + answer.text))
       return Status::Ok;
     answer.text.clear();
+    if (!name && query.find_first_of(" \n") == std::string::npos) return Status::NotFound;
   } else if (code != 200 && code != 404) {
     return failure(code);
   }
-  if (name) return Status::NotFound;
+  const std::string search = name ? searchFromBook(query, passage) : query;
+  if (search.empty()) return Status::NotFound;
 
   body.clear();
   doc.clear();
@@ -158,7 +172,7 @@ Status wikipedia(const Transport& send, const Passage& passage, const char* lang
               site +
                   "/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrlimit=3&prop=extracts%7C"
                   "pageprops&ppprop=disambiguation&exintro=1&explaintext=1&exlimit=max&exchars=1200&gsrsearch=" +
-                  title,
+                  encode(search),
               {}, {}, body);
   if (code != 200) return failure(code);
   if (!read(body, R"({"query":{"pages":[{"title":1,"extract":1,"index":1,"pageprops":{"disambiguation":1}}]}})", doc))
@@ -173,7 +187,8 @@ Status wikipedia(const Transport& send, const Passage& passage, const char* lang
     std::string found = page["title"] | "";
     const bool aboutBook = isBookArticle(query, passage.book, found);
     book |= aboutBook;
-    if (text.empty() || aboutBook || !sameSubject(query, found) || isListPage(text) || isNamesake(query, text)) {
+    if (text.empty() || aboutBook || !(name ? containsWords(found, query, 1) : sameSubject(query, found)) ||
+        found.starts_with("List of ") || isListPage(text) || isNamesake(query, text)) {
       if (answer.title.empty()) answer.title = std::move(found);
       continue;
     }
@@ -191,8 +206,10 @@ Status explain(const Transport& send, const Passage& passage, const char* langua
           "You help someone who is reading a book. Explain the selected text as the author uses it at this point in "
           "the story. If it is in another language, translate it first. If it names or alludes to a real person, "
           "place, event or work, say briefly what that is. For the book's own characters and events, rely only on the "
-          "text provided and on what has certainly been told before the reader's position. Say who a character is, "
-          "never what happens to them, and leave out anything that might come later. Do not say that something was "
+          "text provided and on what has certainly been told before the reader's position. For a character, "
+          "say who they are and add one telling trait the story has already shown, such as a habit or temperament, but "
+          "only if you are certain of it. Never say what happens to them, and leave out anything that might come "
+          "later. Do not say that something was "
           "left out. If you are not sure, say so. Begin with the meaning itself, like a dictionary or a footnote. "
           "Never mention the sentence, passage, context, text or selection, so no phrases such as \"in this "
           "sentence\", \"here\" or \"in this context\". Use plain text without Markdown, at most 80 words, written "
@@ -221,6 +238,7 @@ Status explain(const Transport& send, const Passage& passage, const char* langua
   if (code == 401 || code == 403 || (code == 400 && body.find("API_KEY_INVALID") != std::string::npos))
     return Status::KeyRejected;
   if (code == 404) return Status::ModelMissing;
+  if (code < 0) answer.text = body;
   if (code != 200) return failure(code);
 
   doc.clear();

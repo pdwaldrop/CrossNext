@@ -29,10 +29,10 @@ static const Transport fake = [](const char*, const std::string& url, const Head
 };
 
 static Status wiki(std::deque<Reply> script, Answer& answer, const std::string& query = "caf\xC3\xA9 & tea",
-                   const char* sentence = "") {
+                   const char* sentence = "", const char* author = "") {
   replies = std::move(script);
   urls.clear();
-  return wikipedia(fake, {query, sentence, "The Picture of Dorian Gray: A Novel", "", "", "", 0}, "pt-BR", answer);
+  return wikipedia(fake, {query, sentence, "The Picture of Dorian Gray: A Novel", author, "", "", 0}, "pt-BR", answer);
 }
 
 static Status ask(Reply reply, Answer& answer) {
@@ -70,14 +70,21 @@ int main() {
       200,
       R"json({"type":"standard","title":"Weary","extract":"Weary is a name, and may refer to:Weary Clyburn"})json"};
   assert(wiki({names}, a, "Weary", "In life, Weary ran.") == Status::NotFound);
-  assert(wiki({names, {200, "{}"}}, a, "weary") == Status::NotFound && a.title == "Weary" && a.text.empty());
+  assert(wiki({names}, a, "weary") == Status::NotFound && a.title == "Weary" && a.text.empty());
   const Reply game{200, R"json({"type":"standard","title":"Clonk","description":"Video game series",)json"
                         R"json("extract":"Clonk is a series."})json"};
-  assert(wiki({game, {200, "{}"}}, a, "clonk", "It hit with a clonk.") == Status::NotFound);
+  assert(wiki({game}, a, "clonk", "It hit with a clonk.") == Status::NotFound);
   assert(wiki({game}, a, "Clonk", "They played Clonk.") == Status::Ok);
   const Reply chess{200, R"json({"type":"standard","title":"Chess","description":"Strategy board game",)json"
                          R"json("extract":"Chess is a board game for two players."})json"};
   assert(wiki({chess}, a, "chess", "They played chess.") == Status::Ok);
+  const Reply people{
+      200, R"json({"query":{"pages":[{"index":1,"title":"The Picture of Dorian Gray","extract":"A novel."},)json"
+           R"json({"index":2,"title":"Th\u00e9ophile Gautier","extract":"A French poet."}]}})json"};
+  assert(wiki({{404, "{}"}, people}, a, "Gautier", "It was Gautier's.", "Oscar Wilde") == Status::Ok);
+  assert(a.title == "Th\u00e9ophile Gautier" && urls[1].ends_with("gsrsearch=intitle%3A%22Gautier%22%20%22The%20Picture"
+                                                                  "%20of%20Dorian%20Gray%22%20Wilde"));
+  assert(wiki({herb, people}, a, "Basil", "Said Basil.", "Wilde, Oscar") == Status::OnlyBook);
   const Reply platoon{200, R"json({"type":"standard","title":"Platoon","description":"Military unit",)json"
                            R"json("extract":"A platoon is a unit that is part of a company."})json"};
   assert(wiki({platoon}, a, "platoon", "The platoon slept.") == Status::Ok);

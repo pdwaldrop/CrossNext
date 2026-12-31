@@ -1,7 +1,7 @@
 #include "DictHtmlPages.h"
 
-#include <Arduino.h>
 #include <Epub/parsers/ChapterHtmlSlimParser.h>
+#include <HalMemory.h>
 #include <HalStorage.h>
 #include <Logging.h>
 #include <Memory.h>
@@ -233,9 +233,11 @@ bool writeNormalizedXhtml(const std::string& html, const Sink& sink) {
 bool buildDictionaryHtmlPages(GfxRenderer& renderer, const int fontId, const std::string& definition,
                               const uint16_t viewportWidth, const uint16_t viewportHeight,
                               std::vector<std::unique_ptr<Page>>& pagesOut) {
-  if (ESP.getFreeHeap() < MIN_STYLED_FREE_HEAP || ESP.getMaxAllocHeap() < MIN_STYLED_MAX_ALLOC) {
-    LOG_ERR("DHTML", "Low heap for styled definition (%u free, %u max block)", ESP.getFreeHeap(),
-            ESP.getMaxAllocHeap());
+  const HalMemory::PreferPsram external;
+  if (HalMemory::getDefaultHeap().freeBytes < MIN_STYLED_FREE_HEAP ||
+      HalMemory::getDefaultHeap().largestBlockBytes < MIN_STYLED_MAX_ALLOC) {
+    LOG_ERR("DHTML", "Low heap for styled definition (%u free, %u max block)", HalMemory::getDefaultHeap().freeBytes,
+            HalMemory::getDefaultHeap().largestBlockBytes);
     return false;
   }
 
@@ -282,13 +284,14 @@ bool buildDictionaryHtmlPages(GfxRenderer& renderer, const int fontId, const std
             limitReason = "page count";
           } else if (pageElements > MAX_STYLED_PAGE_ELEMENTS - retainedElements) {
             limitReason = "element count";
-          } else if (ESP.getFreeHeap() < MIN_STYLED_RETAIN_HEAP || ESP.getMaxAllocHeap() < MIN_STYLED_RETAIN_ALLOC) {
+          } else if (HalMemory::getDefaultHeap().freeBytes < MIN_STYLED_RETAIN_HEAP ||
+                     HalMemory::getDefaultHeap().largestBlockBytes < MIN_STYLED_RETAIN_ALLOC) {
             limitReason = "free heap";
           }
           if (limitReason != nullptr) {
             LOG_ERR("DHTML", "Styled definition stopped on %s (pages=%u elements=%u free=%u contig=%u)", limitReason,
                     static_cast<unsigned>(pagesOut.size()), static_cast<unsigned>(retainedElements + pageElements),
-                    ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+                    HalMemory::getDefaultHeap().freeBytes, HalMemory::getDefaultHeap().largestBlockBytes);
             resourceLimitHit = true;
             pagesOut.clear();
             return;

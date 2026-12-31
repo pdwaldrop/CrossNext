@@ -1,6 +1,9 @@
+#include <Arduino.h>
 #include <HalMemory.h>
 #include <Logging.h>
 #include <SecureHttpClient.h>
+
+#include <cstdio>
 
 #include "../study/StudySyncRoots.h"
 #include "OnlineLookup.h"
@@ -16,28 +19,42 @@ Transport httpTransport(const std::function<bool()>& cancelled) {
       LOG_ERR("LOOKUP", "Insufficient heap");
       return transportError(Status::LowMemory);
     }
-    freeink::SecureHttpClient http;
-    // Only the request that carries a key needs a verified server; Wikipedia may use other roots.
-    if (headers.empty())
-      http.setInsecure();
-    else
-      http.setCACert(study::kBridgeCaRoots);
-    http.setTimeout(20000);
-    http.setUserAgent("CrossNext/" CROSSPOINT_VERSION " (https://github.com/manuelx900/CrossNext)");
-    if (headers.empty()) http.setFollowRedirects(2);
-    if (!http.begin(url)) return transportError(Status::Failed);
-    for (const auto& header : headers) http.addHeader(header.first, header.second);
-    const int status = http.sendRequest(
-        method, body.empty() ? nullptr : reinterpret_cast<const uint8_t*>(body.data()), body.size(),
-        [&response](const uint8_t* data, const size_t size) {
-          if (size > MAX_RESPONSE - response.size()) return false;
-          response.append(reinterpret_cast<const char*>(data), size);
-          return true;
-        },
-        cancelled);
-    LOG_INF("LOOKUP", "%s answered with HTTP %d", method, status);
-    if (cancelled()) return transportError(Status::Cancelled);
-    return status > 0 && http.responseComplete() ? status : transportError(Status::Failed);
+    const HalMemory::PreferPsram external;
+    for (int attempt = 0;; ++attempt) {
+      freeink::SecureHttpClient http;
+      // Only the request that carries a key needs a verified server; Wikipedia may use other roots.
+      if (headers.empty())
+        http.setInsecure();
+      else
+        http.setCACert(study::kBridgeCaRoots);
+      http.setTimeout(20000);
+      http.setUserAgent("CrossNext/" CROSSPOINT_VERSION " (https://github.com/manuelx900/CrossNext)");
+      if (headers.empty()) http.setFollowRedirects(2);
+      if (!http.begin(url)) return transportError(Status::Failed);
+      for (const auto& header : headers) http.addHeader(header.first, header.second);
+      response.clear();
+      const auto started = millis();
+      const int status = http.sendRequest(
+          method, body.empty() ? nullptr : reinterpret_cast<const uint8_t*>(body.data()), body.size(),
+          [&response](const uint8_t* data, const size_t size) {
+            if (size > MAX_RESPONSE - response.size()) return false;
+            response.append(reinterpret_cast<const char*>(data), size);
+            return true;
+          },
+          cancelled);
+      const auto internal = HalMemory::getInternalHeap();
+      char report[128];
+      std::snprintf(report, sizeof(report), "HTTP %d in %lu ms, internal heap %u, largest %u, lowest %u", status,
+                    millis() - started, unsigned(internal.freeBytes), unsigned(internal.largestBlockBytes),
+                    unsigned(internal.minFreeBytes));
+      LOG_INF("LOOKUP", "%s: %s", method, report);
+      if (cancelled()) return transportError(Status::Cancelled);
+      if (status > 0 && http.responseComplete()) return status;
+      if (attempt || millis() - started > 10000) {
+        response = report;
+        return transportError(Status::Failed);
+      }
+    }
   };
 }
 
