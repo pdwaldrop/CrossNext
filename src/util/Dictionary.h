@@ -156,9 +156,10 @@ class Dictionary {
 
   // Bisect the .syn/.sidx synonym index for target; on a hit follow its ordinal
   // through locateByOrdinal(). Returns not-found when no .syn exists.
-  // With skipSame, ignores synonyms that only differ from their headword in case.
+  // With basesOnly, ignores headwords that target is not a form of.
   DictLocation locateSynonym(LookupSession& session, const char* target, std::string* matchedHeadwordOut,
-                             bool skipSame = false);
+                             bool basesOnly = false);
+  bool isBaseForm(const char* headword, const char* word) const;
   std::string findBaseForm(LookupSession& session, const char* word);
 
   // One streaming pass over sourcePath writing a sampled-offset sidecar. Each

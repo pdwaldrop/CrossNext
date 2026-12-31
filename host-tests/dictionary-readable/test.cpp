@@ -225,7 +225,22 @@ void irregularAndSpacingTests() {
   CHECK(dictionary.open("test") && dictionary.buildIndex());
   CHECK(!dictionary.lookup("risen", meaning, headword));
   CHECK(dictionary.lookup("rose", meaning, headword) && dictionary.baseForm().empty());
+  testStorage.files["/test.ifo"] = {ifo.begin(), ifo.end()};
+  auto& index2 = testStorage.files["/test.idx"];
+  for (const char* entry : {"walk", "walked", "walkt"}) {
+    index2.insert(index2.end(), entry, entry + std::strlen(entry) + 1);
+    be32(index2, 0);
+    be32(index2, 5);
+  }
   auto& syn = testStorage.files["/test.syn"];
+  for (const uint32_t ordinal : {5u, 3u}) {
+    syn.insert(syn.end(), {'w', 'a', 'l', 'k', 'e', 'd', 0});
+    be32(syn, ordinal);
+  }
+  CHECK(dictionary.open("test") && dictionary.buildIndex());
+  CHECK(dictionary.lookup("walked", meaning, headword) && dictionary.baseForm() == "walk");
+  syn.clear();
+  testStorage.files["/test.ifo"] = {otherLanguage.begin(), otherLanguage.end()};
   for (const uint32_t ordinal : {1u, 2u}) {
     syn.insert(syn.end(), {'r', 'o', 's', 'e', 0});
     be32(syn, ordinal);

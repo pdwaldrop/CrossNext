@@ -174,6 +174,7 @@ void DictionaryDefinitionActivity::onEnter() {
 }
 
 void DictionaryDefinitionActivity::prepareDefinition() {
+  const HalMemory::PreferPsram external;
   pages.clear();
   lines.clear();
   currentPage = 0;
@@ -205,7 +206,8 @@ void DictionaryDefinitionActivity::prepareDefinition() {
     if (htmlDefinition) definition = htmlToPlainText(definition);
     wrapText();
   } else {
-    LOG_INF("DICT", "Styled definition: %u pages", static_cast<unsigned>(pages.size()));
+    LOG_INF("DICT", "Styled definition: %u pages (internal heap low %u)", static_cast<unsigned>(pages.size()),
+            ESP.getMinFreeHeap());
   }
 }
 
@@ -690,7 +692,7 @@ void DictionaryDefinitionActivity::lookUpOnline(const bool explain) {
     return;
   }
   {
-    const HalMemory::PreferPsram external(0);
+    const HalMemory::PreferPsram external;
     answers[explain] = {answer.title.c_str(), answer.text.c_str()};
   }
   showAnswer(explain);

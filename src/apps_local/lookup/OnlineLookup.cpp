@@ -229,17 +229,24 @@ Status explain(const Transport& send, const Passage& passage, const char* langua
   doc["systemInstruction"]["parts"][0]["text"] =
       std::string(
           "You help someone who is reading a book. Explain the selected text as the author uses it at this point in "
-          "the story. If it is in another language, translate it first. If it names or alludes to a real person, "
-          "place, event or work, say briefly what that is. For the book's own characters and events, rely only on "
-          "the text provided and on what has certainly been told before the reader's position. If, and only if, the "
-          "selected text is itself a character's name, say who they are and add one telling trait the story has "
-          "already shown, such as a habit or temperament, but only if you are certain of it; otherwise say only who "
-          "they are. Do not describe characters who are not named in the selected text. Do not retell the plot. "
-          "Never say what happens to a character, and leave out anything that might come later. Do not say that "
-          "something was left out. If you are not sure, say so. Begin with the meaning itself, like a dictionary or "
-          "a footnote. Never mention the sentence, passage, context, text or selection, so no phrases such as \"in "
-          "this sentence\", \"here\" or \"in this context\". Use plain text without Markdown, at most 80 words, "
-          "written in ") +
+          "the story. If it is in another language, translate it first. Then do only what fits:\n"
+          "- A word or phrase: give the one meaning it has in this sentence. If it is a helping verb or another "
+          "small grammatical word, say what it does there, as in \"shows that the knowing came before the other "
+          "events\".\n"
+          "- A thing or place in the story: say what it is, and nothing about what has happened with it or because "
+          "of it.\n"
+          "- The name of a character: say who they are, then add one trait shown by the text provided or by the "
+          "story so far, such as their looks, a habit or their temperament. Leave the trait out only if you know of "
+          "none.\n"
+          "- A real person, place, event or work: say briefly what it is.\n"
+          "- A longer passage: say what it means.\n"
+          "For the book's own characters and events, rely only on the text provided and on what has certainly been "
+          "told before the reader's position. Do not describe characters who are not named in the selected text. Do "
+          "not retell the plot. Never say what happens to a character, and leave out anything that might come later. "
+          "Do not say that something was left out. If you are not sure, say so. Begin with the meaning itself, like "
+          "a dictionary or a footnote. Never mention the sentence, passage, context, text or selection, so no "
+          "phrases such as \"in this sentence\", \"here\" or \"in this context\". Use plain text without Markdown, "
+          "at most 80 words, written in ") +
       language + ".";
   std::string prompt;
   const auto add = [&prompt](const char* label, const char* value) {

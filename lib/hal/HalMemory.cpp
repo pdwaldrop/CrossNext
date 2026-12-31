@@ -36,8 +36,8 @@ void* HalMemory::reallocatePsram(void* buffer, size_t bytes) {
 #ifdef CONFIG_SPIRAM_USE_MALLOC
 static std::atomic<int> psramScopes{0};
 
-HalMemory::PreferPsram::PreferPsram(const size_t smallest) {
-  if (psramScopes++ == 0 && getPsramHeap().totalBytes) heap_caps_malloc_extmem_enable(smallest);
+HalMemory::PreferPsram::PreferPsram() {
+  if (psramScopes++ == 0 && getPsramHeap().totalBytes) heap_caps_malloc_extmem_enable(0);
 }
 
 HalMemory::PreferPsram::~PreferPsram() {
@@ -45,6 +45,6 @@ HalMemory::PreferPsram::~PreferPsram() {
     heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL);
 }
 #else
-HalMemory::PreferPsram::PreferPsram(size_t) {}
+HalMemory::PreferPsram::PreferPsram() {}
 HalMemory::PreferPsram::~PreferPsram() {}
 #endif

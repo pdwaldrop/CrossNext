@@ -240,7 +240,7 @@ bool writeNormalizedXhtml(const std::string& html, const Sink& sink) {
 bool buildDictionaryHtmlPages(GfxRenderer& renderer, const int fontId, const std::string& definition,
                               const uint16_t viewportWidth, const uint16_t viewportHeight,
                               std::vector<std::unique_ptr<Page>>& pagesOut) {
-  const HalMemory::PreferPsram external(0);
+  const HalMemory::PreferPsram external;
   if (HalMemory::getDefaultHeap().freeBytes < MIN_STYLED_FREE_HEAP ||
       HalMemory::getDefaultHeap().largestBlockBytes < MIN_STYLED_MAX_ALLOC) {
     LOG_ERR("DHTML", "Low heap for styled definition (%u free, %u max block)", HalMemory::getDefaultHeap().freeBytes,

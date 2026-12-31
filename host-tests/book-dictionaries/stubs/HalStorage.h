@@ -107,7 +107,7 @@ class HalStorage {
     testStorage.directories.insert(path);
     return true;
   }
-  bool mkdir(const char* p) { return ensureDirectoryExists(p); }
+  bool mkdir(const char* p) { return !testStorage.directories.count(p) && ensureDirectoryExists(p); }
   HalFile open(const char* p, int flags = 0) {
     HalFile f;
     if (!testStorage.available) return f;

@@ -520,7 +520,7 @@ DictLocation Dictionary::locateByOrdinal(LookupSession& session, uint32_t ordina
 }
 
 DictLocation Dictionary::locateSynonym(LookupSession& session, const char* target, std::string* matchedHeadwordOut,
-                                       const bool skipSame) {
+                                       const bool basesOnly) {
   DictLocation result;
   if (!openSynonyms(session)) {
     result.readError = session.synFailed;  // false when there is simply no .syn
@@ -545,7 +545,7 @@ DictLocation Dictionary::locateSynonym(LookupSession& session, const char* targe
     const int cmp = StringUtils::asciiCaseCmp(wordBuf, target);
     if (cmp == 0) {
       const auto location = locateByOrdinal(session, readBe32(ordBytes), matchedHeadwordOut);
-      if (skipSame && location.found && StringUtils::asciiCaseCmp(wordBuf, target) == 0) continue;
+      if (basesOnly && location.found && !isBaseForm(wordBuf, target)) continue;
       return location;
     }
     if (cmp > 0) break;
@@ -736,6 +736,16 @@ std::string Dictionary::cleanWord(const char* word) {
   return result;
 }
 
+// English synonyms include alternative spellings, such as "bettor" for "better".
+bool Dictionary::isBaseForm(const char* headword, const char* word) const {
+  if (StringUtils::asciiCaseCmp(headword, word) == 0) return false;
+  if (!englishSource) return true;
+  std::vector<std::string> bases;
+  stemVariants(word, bases);
+  return std::any_of(bases.begin(), bases.end(),
+                     [&](const std::string& base) { return StringUtils::asciiCaseCmp(base.c_str(), headword) == 0; });
+}
+
 std::string Dictionary::findBaseForm(LookupSession& session, const char* word) {
   std::string found;
   const char* lemma = englishSource ? englishinflections::lemma(word) : nullptr;
@@ -760,8 +770,12 @@ void Dictionary::stemVariants(const std::string& word, std::vector<std::string>&
   if (endsWith("'s")) add(word.substr(0, n - 2));
   if (endsWith("\xE2\x80\x99s")) add(word.substr(0, n - 4));  // U+2019 apostrophe
   if (endsWith("ies")) add(word.substr(0, n - 3) + "y");      // stories -> story
-  if (endsWith("es")) add(word.substr(0, n - 2));             // boxes -> box
-  if (endsWith("s")) add(word.substr(0, n - 1));              // dogs -> dog
+  if (endsWith("ves")) {
+    add(word.substr(0, n - 3) + "f");   // wolves -> wolf
+    add(word.substr(0, n - 3) + "fe");  // knives -> knife
+  }
+  if (endsWith("es")) add(word.substr(0, n - 2));  // boxes -> box
+  if (endsWith("s")) add(word.substr(0, n - 1));   // dogs -> dog
   if (endsWith("ed")) {
     add(word.substr(0, n - 2));                                            // walked -> walk
     add(word.substr(0, n - 1));                                            // loved -> love
