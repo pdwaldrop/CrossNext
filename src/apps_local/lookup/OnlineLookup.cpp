@@ -9,6 +9,8 @@
 #include <initializer_list>
 #include <string_view>
 
+#include "../wikipedia/WikipediaFold.h"
+
 namespace onlinelookup {
 namespace {
 
@@ -44,11 +46,12 @@ void trimEnd(std::string& text) {
 }
 
 std::string plainTitle(const std::string_view title) {
-  std::string plain;
-  for (const char value : title.substr(0, title.find_first_of(":;("))) {
-    const auto c = static_cast<unsigned char>(value);
-    if (c >= 0x80 || std::isalnum(c)) plain += static_cast<char>(std::tolower(c));
-  }
+  const auto main = title.substr(0, title.find_first_of(":;("));
+  std::string plain(main.size(), '\0');
+  size_t length = 0;
+  wikipedia::foldTitle(main.data(), main.size(), plain.data(), plain.size(), &length);
+  plain.resize(length);
+  std::erase_if(plain, [](const unsigned char c) { return c < 0x80 && !std::isalnum(c); });
   return plain;
 }
 
@@ -105,7 +108,8 @@ bool isListPage(const std::string& text) {
       (colon + 1 == text.size() || text[colon + 1] == '\n' ||
        std::isupper(static_cast<unsigned char>(text[colon + 1]))))
     return true;
-  return opensWith(text, {"given name", "surname", "family name", " is a name", "may refer to", "can refer to"});
+  return opensWith(
+      text, {"given name", "surname", "family name", "roman praenomen", " is a name", "may refer to", "can refer to"});
 }
 
 // An ordinary word sharing its title with a game, a band or a town is not about them.
@@ -114,6 +118,40 @@ bool isNamesake(const std::string& query, const std::string& about) {
          opensWith(about, {"video game", "song by", "single by", "album by", "studio album", "novel by",
                            "film directed", " film by", "television series", "tv series", "rock band", "pop band",
                            "metal band", "punk band", "musical group", "manga series", "village in", "town in"});
+}
+
+bool isPluralOf(const std::string& query, const std::string& title) {
+  return plainTitle(query) == plainTitle(title) + "s";
+}
+
+// "Marcianus" leads to the emperor Marcian, and "Diognetus" to a letter addressed to one.
+bool isOtherSubject(const std::string& name, const std::string& title, const std::string& text) {
+  if (isPluralOf(name, title)) return false;
+  if (plainTitle(title).find(plainTitle(name)) == std::string::npos) return text.find(name) == std::string::npos;
+  const auto before = std::string_view(title).substr(0, std::min(title.find(name), title.size()));
+  return before.size() < title.size() &&
+         (before.find(" of ") != std::string_view::npos || before.find(" to ") != std::string_view::npos);
+}
+
+// "Pine Knoll" is not "Pine Knoll Shores".
+bool isLongerName(const std::string& query, const std::string& title) {
+  const size_t last = query.rfind(' ');
+  return last != std::string::npos && std::isupper(static_cast<unsigned char>(query[0])) &&
+         std::isupper(static_cast<unsigned char>(query[last + 1])) && title.starts_with(query + ' ') &&
+         title[query.size() + 1] != '(';
+}
+
+// "His wife Valencia" is not the city.
+bool isPlaceForPerson(const std::string& name, const std::string_view sentence, const std::string& text) {
+  auto before = sentence.substr(0, std::min(sentence.find(name), sentence.size()));
+  if (before.size() == sentence.size() || !before.ends_with(' ')) return false;
+  before.remove_suffix(1);
+  before.remove_prefix(before.rfind(' ') + 1);
+  constexpr std::string_view RELATIVES[] = {"wife",   "husband", "son",   "daughter", "brother", "sister", "mother",
+                                            "father", "aunt",    "uncle", "cousin",   "nephew",  "niece"};
+  return std::find(std::begin(RELATIVES), std::end(RELATIVES), before) != std::end(RELATIVES) &&
+         opensWith(text, {"capital", "city", "town", "village", "country", "state of", "river", "region", "province",
+                          "municipality", "island"});
 }
 
 // Bands and songs named after a character mention the book too.
@@ -180,7 +218,10 @@ Status wikipedia(const Transport& send, const Passage& passage, const char* lang
     answer = {doc["title"] | "", doc["extract"] | ""};
     trimEnd(answer.text);
     if (isBookArticle(query, passage.book, answer.title)) return Status::OnlyBook;
-    if (!answer.text.empty() && !isListPage(answer.text) && !(name && usesAsCommonWord(answer.text, query)) &&
+    const bool wrongName = name && ((!isPluralOf(query, answer.title) && usesAsCommonWord(answer.text, query)) ||
+                                    isOtherSubject(query, answer.title, answer.text) ||
+                                    isPlaceForPerson(query, passage.sentence, answer.text));
+    if (!answer.text.empty() && !isListPage(answer.text) && !wrongName && !isLongerName(query, answer.title) &&
         !isNamesake(query, std::string(doc["description"] | "") + "\n" + answer.text))
       return Status::Ok;
     answer.text.clear();
@@ -213,7 +254,8 @@ Status wikipedia(const Transport& send, const Passage& passage, const char* lang
     const bool aboutBook = isBookArticle(query, passage.book, found);
     book |= aboutBook;
     if (text.empty() || aboutBook || !(name ? containsWords(found, query, 1) : sameSubject(query, found)) ||
-        found.starts_with("List of ") || isListPage(text) || isNamesake(query, text) || (name && isMusicAct(text))) {
+        found.starts_with("List of ") || isListPage(text) || isNamesake(query, text) ||
+        (name ? isMusicAct(text) || isOtherSubject(query, found, text) : isLongerName(query, found))) {
       if (answer.title.empty()) answer.title = std::move(found);
       continue;
     }
@@ -228,25 +270,33 @@ Status explain(const Transport& send, const Passage& passage, const char* langua
   JsonDocument doc;
   doc["systemInstruction"]["parts"][0]["text"] =
       std::string(
-          "You help someone who is reading a book. Explain the selected text as the author uses it at this point in "
-          "the story. If it is in another language, translate it first. Then do only what fits:\n"
-          "- A word or phrase: give the one meaning it has in this sentence. If it is a helping verb or another "
-          "small grammatical word, say what it does there, as in \"shows that the knowing came before the other "
-          "events\".\n"
-          "- A thing or place in the story: say what it is, and nothing about what has happened with it or because "
-          "of it.\n"
-          "- The name of a character: say who they are, then add one trait shown by the text provided or by the "
-          "story so far, such as their looks, a habit or their temperament. Leave the trait out only if you know of "
-          "none.\n"
-          "- A real person, place, event or work: say briefly what it is.\n"
-          "- A longer passage: say what it means.\n"
-          "For the book's own characters and events, rely only on the text provided and on what has certainly been "
+          "You help someone who is reading a book and wants to understand it better. Explain the selected text as "
+          "the author uses it at this point. If it is in another language, translate it first. Then do what fits:\n"
+          "- An ordinary word or short phrase: give the one meaning it has in this sentence, for the selected words "
+          "alone and not joined with the words around them: for \"haste\" in \"without haste\", explain haste, not "
+          "its absence. If the author explains or translates it nearby, go by that. Then say what it adds, such as "
+          "its tone, what it implies or why the author would choose it. Two to four sentences. For a helping verb or "
+          "another small grammatical word, one sentence on what it does there is enough.\n"
+          "- A real person, place, event, work or idea, or a figure from myth: say what it is, then give the "
+          "substance a curious reader would want. For a person, that is when they lived, what they did or taught, "
+          "and why they mattered; for the rest, the background and why it is significant. End with how it bears on "
+          "this point in the book, such as what the author owes to that person or why the comparison is apt. 100 to "
+          "180 words in two or three short paragraphs. Where little is known, say so and keep it shorter instead of "
+          "guessing.\n"
+          "- The name of a character in a story: say who they are, how they stand to the other characters, and what "
+          "they are like, from looks, habits and temperament shown so far. Two to five sentences.\n"
+          "- A thing or place in a story: say what it is and what it is like, and nothing about what has happened "
+          "with it or because of it. One to three sentences.\n"
+          "- A longer phrase or passage: restate all of it in plain words, from its beginning to its end. Then "
+          "explain the names, allusions and ideas in it, and what the author is getting at. Up to 180 words.\n"
+          "For a story's own characters and events, rely only on the text provided and on what has certainly been "
           "told before the reader's position. Do not describe characters who are not named in the selected text. Do "
           "not retell the plot. Never say what happens to a character, and leave out anything that might come later. "
-          "Do not say that something was left out. If you are not sure, say so. Begin with the meaning itself, like "
-          "a dictionary or a footnote. Never mention the sentence, passage, context, text or selection, so no "
-          "phrases such as \"in this sentence\", \"here\" or \"in this context\". Use plain text without Markdown, "
-          "at most 80 words, written in ") +
+          "Do not say that something was left out. State only facts you are sure of. Begin with the meaning itself, "
+          "like a dictionary or a footnote, and do not repeat the selected text first. Never mention the sentence, "
+          "passage, context, text or selection, so no phrases such as \"in this sentence\", \"here\" or \"in this "
+          "context\"; name the author or the characters instead. Use plain text without Markdown, with an empty line "
+          "between paragraphs, written in ") +
       language + ".";
   std::string prompt;
   const auto add = [&prompt](const char* label, const char* value) {
@@ -281,6 +331,12 @@ Status explain(const Transport& send, const Passage& passage, const char* langua
     if (!(part["thought"] | false)) text += part["text"] | "";
   for (size_t at; (at = text.find("**")) != std::string::npos;) text.erase(at, 2);
   trimEnd(text);
+  for (const std::string_view opening : {": ", " means "}) {
+    const size_t length = std::strlen(passage.selection.c_str()) + opening.size();
+    if (text.size() > length && text.compare(length - opening.size(), opening.size(), opening) == 0 &&
+        plainTitle(std::string_view(text).substr(0, length - opening.size())) == plainTitle(passage.selection))
+      text.erase(0, length);
+  }
   if (text.empty()) return Status::Failed;
   answer = {passage.selection, std::move(text)};
   return Status::Ok;

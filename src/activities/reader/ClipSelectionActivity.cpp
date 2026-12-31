@@ -317,7 +317,8 @@ void ClipSelectionActivity::moveToPage(const int pageOffset) {
   }
 }
 
-bool ClipSelectionActivity::buildSelectedText(const int first, const int last, std::string& text) const {
+bool ClipSelectionActivity::buildSelectedText(const int first, const int last, std::string& text,
+                                              const bool lookup) const {
   text.clear();
   text.reserve(CLIPPING_TEXT_MAX);
   const size_t count = last - first + 1;
@@ -341,6 +342,8 @@ bool ClipSelectionActivity::buildSelectedText(const int first, const int last, s
   for (size_t i = 0; i < count; ++i) {
     const WordBox& current = words[order[i]];
     const char* word = cleanWordStart(current.text);
+    if (lookup && count > 1 && (current.style & EpdFontFamily::SUP) && word[std::strspn(word, "0123456789*[]")] == 0)
+      continue;
     char separator = '\0';
     if (i > 0) {
       const WordBox& previous = words[order[i - 1]];
@@ -432,7 +435,7 @@ void ClipSelectionActivity::confirmSelection(const ClippingResult::Action action
       heap.freeBytes, heap.largestBlockBytes, CLIPPING_TEXT_MAX, last - first + 1,
       (action == ClippingResult::Action::Lookup || action == ClippingResult::Action::Translate) ? after - before + 1
                                                                                                 : 0);
-  if (lowMemory || !buildSelectedText(first, last, result.text)) {
+  if (lowMemory || !buildSelectedText(first, last, result.text, action != ClippingResult::Action::Clip)) {
     static constexpr StrId OPTIONS[] = {StrId::STR_BACK};
     actionPopup.show(lowMemory ? StrId::STR_MEMORY_ERROR : StrId::STR_CLIPPING_TOO_LONG, OPTIONS, 1, 0, [](int) {});
     requestUpdate();
@@ -456,7 +459,7 @@ void ClipSelectionActivity::confirmSelection(const ClippingResult::Action action
     result.text.erase(0, span.first);
     result.sentenceFragment = (before == 0 && !words[before].paragraphStart) ||
                               (after + 1 == static_cast<int>(wordCount) && !vocabulary::sentenceEnd(words[after].text));
-    if (!buildSelectedText(before, after, result.sentence)) {
+    if (!buildSelectedText(before, after, result.sentence, true)) {
       result.sentence = result.text;
       result.sentenceFragment = true;
     }

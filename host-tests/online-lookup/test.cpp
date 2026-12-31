@@ -112,6 +112,32 @@ int main() {
   assert(wiki({{transportError(Status::Cancelled), ""}}, a) == Status::Cancelled);
   assert(wiki({{transportError(Status::LowMemory), ""}}, a) == Status::LowMemory);
 
+  const auto page = [](const char* title, const char* text) {
+    return Reply{200, std::string(R"({"type":"standard","title":")") + title + R"(","extract":")" + text + "\"}"};
+  };
+  const Reply none{200, R"({"batchcomplete":true})"};
+  assert(wiki({page("Marcian", "Marcian was emperor."), none}, a, "Marcianus", "Then of Marcianus.", "A B") ==
+         Status::NotFound);
+  assert(wiki({page("Cicero", "Cicero, or Tully, was a consul.")}, a, "Tully", "As Tully said.") == Status::Ok);
+  assert(wiki({page("Epistle to Diognetus", "A letter."), none}, a, "Diognetus", "From Diognetus.", "A B") ==
+         Status::NotFound);
+  assert(wiki({page("Marcus Cornelius Fronto", "A Roman.")}, a, "Fronto", "From Fronto I learned.") == Status::Ok);
+  assert(wiki({page("Sextus", "Sextus is an ancient Roman praenomen."), none}, a, "Sextus", "From Sextus.", "A B") ==
+         Status::NotFound);
+  assert(wiki({page("Patrician (ancient Rome)", "The patricians were ruling families.")}, a, "Patricians",
+              "Those called Patricians.") == Status::Ok);
+  const auto valencia = page("Valencia", "Valencia is the capital of the Valencian Community.");
+  assert(wiki({valencia, none}, a, "Valencia", "To his wife Valencia for once.", "A B") == Status::NotFound);
+  assert(wiki({valencia}, a, "Valencia", "He flew to Valencia.") == Status::Ok);
+  const Reply shores{
+      200, R"({"query":{"pages":[{"index":1,"title":"Pine Knoll Shores, North Carolina","extract":"A town."}]}})"};
+  assert(wiki({{404, "{}"}, shores}, a, "Pine Knoll", "At Pine Knoll.") == Status::NotFound);
+  assert(wiki({page("Pine Knoll Shores, North Carolina", "A town."), shores}, a, "Pine Knoll", "At Pine Knoll.") ==
+         Status::NotFound);
+  const Reply general{200, R"({"query":{"pages":[{"index":1,"title":"The Picture of Dorian Gray","extract":"x"},)"
+                           R"({"index":2,"title":"Sun Tzu","extract":"A general."}]}})"};
+  assert(wiki({{404, "{}"}, general}, a, "Sun Tz\u01d4", "Sun Tz\u01d4 stands.") == Status::Ok && a.title == "Sun Tzu");
+
   const Reply novel{200,
                     R"json({"type":"standard","title":"The Picture of Dorian Gray (novel)","extract":"A novel."})json"};
   assert(wiki({novel}, a, "Basil Hallward") == Status::OnlyBook);
@@ -124,6 +150,11 @@ int main() {
                    R"({"text":" die.**\n"}]}}]})"},
              a) == Status::Ok);
   assert(a.text == "To die.");
+  for (const char* repeated : {"Kick the \\\"bucket\\\": to die.", "kick the \\\"bucket\\\" means to die."}) {
+    assert(ask({200, std::string(R"({"candidates":[{"content":{"parts":[{"text":")") + repeated + "\"}]}}]}"}, a) ==
+           Status::Ok);
+    assert(a.text == "to die.");
+  }
   assert(urls.back() == "https://generativelanguage.googleapis.com/v1beta/models/some-model:generateContent");
   assert(sentHeaders[0].second == "key" && urls.back().find("key") == std::string::npos);
   assert(sentBody.find(R"(Selected text: kick the \"bucket\")") != std::string::npos);

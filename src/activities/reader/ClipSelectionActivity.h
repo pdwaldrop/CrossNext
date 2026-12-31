@@ -76,7 +76,7 @@ class ClipSelectionActivity final : public Activity {
   int textOffset() const;
   int textXOffset() const;
   void cancel();
-  bool buildSelectedText(int first, int last, std::string& text) const;
+  bool buildSelectedText(int first, int last, std::string& text, bool lookup) const;
   void drawSelection() const;
   bool renderIncremental();
   void drawWordHighlight(int index, int firstSelected, int lastSelected, int offsetX, int offset) const;

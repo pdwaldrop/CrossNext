@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <HalStorage.h>
 #include <TrustedTime.h>
+#include <esp_app_desc.h>
 
 namespace onlinelookup {
 
@@ -20,6 +21,9 @@ void logLookup(const char* source, const Passage& passage, const char* outcome, 
   if (!Storage.openFileForAppend("LOOKUP", PATH, file) || file.size() > MAX_BYTES) return;
   JsonDocument doc;
   doc["time"] = trustedtime::trustedNow();
+  char build[9];
+  esp_app_get_elf_sha256(build, sizeof(build));
+  doc["build"] = build;
   doc["source"] = source;
   doc["query"] = passage.selection;
   doc["outcome"] = outcome;
