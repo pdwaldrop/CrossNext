@@ -1,5 +1,6 @@
 #include "DictHtmlPages.h"
 
+#include <Epub/htmlEntities.h>
 #include <Epub/parsers/ChapterHtmlSlimParser.h>
 #include <HalMemory.h>
 #include <HalStorage.h>
@@ -129,6 +130,30 @@ bool isEntityRef(const std::string& html, const size_t pos, size_t* end) {
   return true;
 }
 
+// Append the '&' at html[pos] so that XML accepts it, and return the index of
+// the last byte used. XML only knows five of HTML's named entities.
+template <typename Writer>
+size_t appendAmpersand(Writer& out, const std::string& html, const size_t pos, bool& ok) {
+  size_t end = 0;
+  if (!isEntityRef(html, pos, &end)) {
+    ok = out.append("&amp;");
+    return pos;
+  }
+  const size_t length = end - pos + 1;
+  const std::string_view entity(html.data() + pos, length);
+  static constexpr std::string_view XML_ENTITIES[] = {"&amp;", "&lt;", "&gt;", "&quot;", "&apos;"};
+  if (entity[1] == '#' ||
+      std::find(std::begin(XML_ENTITIES), std::end(XML_ENTITIES), entity) != std::end(XML_ENTITIES)) {
+    ok = out.append(entity.data(), length);
+  } else if (const char* value = lookupHtmlEntity(entity.data(), length)) {
+    ok = out.append(value);
+  } else {
+    ok = out.append("&amp;");
+    return pos;
+  }
+  return end;
+}
+
 // StarDict HTML is tag soup; expat is a strict XML parser. Produce a
 // well-formed XHTML document from the fragment: wrap it in a root element,
 // lowercase tag names (XML is case-sensitive and the parser matches
@@ -206,7 +231,14 @@ bool writeNormalizedXhtml(const std::string& html, const Sink& sink) {
       if (!out.append('<')) return false;
       if (closing && !out.append('/')) return false;
       if (!out.append(nameBuf, nameLen)) return false;
-      if (!out.append(html.data() + nameEnd, j - nameEnd)) return false;  // attributes verbatim
+      for (size_t at = nameEnd; at < j; ++at) {
+        bool ok = true;
+        if (html[at] == '&')
+          at = appendAmpersand(out, html, at, ok);
+        else
+          ok = html[at] == '<' ? out.append("&lt;") : out.append(html[at]);
+        if (!ok) return false;
+      }
       if (!closing && isVoid && html[j - 1] != '/' && !out.append('/')) return false;
       if (!out.append('>')) return false;
       i = j + 1;
@@ -218,14 +250,9 @@ bool writeNormalizedXhtml(const std::string& html, const Sink& sink) {
       continue;
     }
     if (c == '&') {
-      size_t entityEnd = 0;
-      if (isEntityRef(html, i, &entityEnd)) {
-        if (!out.append(html.data() + i, entityEnd - i + 1)) return false;
-        i = entityEnd + 1;
-      } else {  // bare ampersand ("Tom & Jerry")
-        if (!out.append("&amp;")) return false;
-        i++;
-      }
+      bool ok = true;
+      i = appendAmpersand(out, html, i, ok) + 1;
+      if (!ok) return false;
       continue;
     }
     if (!out.append(c)) return false;

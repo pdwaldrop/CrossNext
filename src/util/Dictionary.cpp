@@ -749,7 +749,7 @@ bool Dictionary::isBaseForm(const char* headword, const char* word) const {
 std::string Dictionary::findBaseForm(LookupSession& session, const char* word) {
   std::string found;
   const char* lemma = englishSource ? englishinflections::lemma(word) : nullptr;
-  if (lemma && locate(session, lemma, &found).found) return found;
+  if (lemma && locate(session, lemma, nullptr).found) return lemma;
   if (!hasSyn || !locateSynonym(session, word, &found, true).found) return {};
   return found;
 }
@@ -817,14 +817,15 @@ bool Dictionary::lookup(const char* word, std::string& definitionOut, std::strin
 
     location = locate(session, cleaned.c_str(), &matchedHeadwordOut);
     searchFailed = location.readError;
+    std::string synonym;
 
     // Dictionary-authored synonyms (alternate spellings, irregular forms) take
     // precedence over the English-only stemmer, and are language-agnostic.
     if (!location.found && hasSyn) {
-      location = locateSynonym(session, cleaned.c_str(), &matchedHeadwordOut);
+      location = locateSynonym(session, cleaned.c_str(), &synonym);
       searchFailed = searchFailed || location.readError;
       // A synonym may point into a run of duplicate headwords; include every part.
-      if (location.found) location = locate(session, matchedHeadwordOut.c_str(), nullptr);
+      if (location.found) location = locate(session, synonym.c_str(), &matchedHeadwordOut);
       searchFailed = searchFailed || location.readError;
     }
 
@@ -847,7 +848,7 @@ bool Dictionary::lookup(const char* word, std::string& definitionOut, std::strin
       const auto span = wordedges::trim(word);
       std::string preferred(word + span.first, span.end - span.first);
       if (StringUtils::asciiCaseCmp(preferred.c_str(), matchedHeadwordOut.c_str()) != 0)
-        preferred = cleanWord(matchedHeadwordOut.c_str());
+        preferred = synonym.empty() ? cleanWord(matchedHeadwordOut.c_str()) : synonym;
       TextRange text;
       if (!readDefinitions(session, location, matchedHeadwordOut.c_str(), preferred.c_str(), definitionOut, text,
                            outResult))

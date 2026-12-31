@@ -190,6 +190,35 @@ void wordBoundaries() {
     CHECK(body == "pass" && word == target);
   }
 }
+void baseCapitalsTests() {
+  testStorage = TestStorage{};
+  testStorage.directories.insert("/.crosspoint");
+  const std::string ifo = "sametypesequence=h\nlang_from=en\n";
+  testStorage.files["/test.ifo"] = {ifo.begin(), ifo.end()};
+  auto& index = testStorage.files["/test.idx"];
+  auto& data = testStorage.files["/test.dict"];
+  for (const auto& entry : {std::pair{"saw", "tool"},
+                            {"SEE", "acronym"},
+                            {"see", "look"},
+                            {"walK", "kinase"},
+                            {"Walk", "surname"},
+                            {"walk", "stroll"}}) {
+    index.insert(index.end(), entry.first, entry.first + std::strlen(entry.first) + 1);
+    be32(index, data.size());
+    be32(index, std::strlen(entry.second));
+    data.insert(data.end(), entry.second, entry.second + std::strlen(entry.second));
+  }
+  auto& syn = testStorage.files["/test.syn"];
+  syn.insert(syn.end(), {'w', 'a', 'l', 'k', 'e', 'd', 0});
+  be32(syn, 5);
+  Dictionary dictionary;
+  CHECK(dictionary.open("test") && dictionary.buildIndex());
+  std::string value, headword;
+  CHECK(dictionary.lookup("saw", value, headword) && value == "tool" && dictionary.baseForm() == "see");
+  CHECK(dictionary.lookup("walked", value, headword) && headword == "walk");
+  CHECK(value == "stroll<hr/>kinase<hr/>surname");
+  CHECK(dictionary.lookup("seen", value, headword) && headword == "see" && value == "look<hr/>acronym");
+}
 void irregularAndSpacingTests() {
   testStorage = TestStorage{};
   testStorage.directories.insert("/.crosspoint");
@@ -257,6 +286,7 @@ void irregularAndSpacingTests() {
 
 int main() {
   irregularAndSpacingTests();
+  baseCapitalsTests();
   htmlTests();
   wordBoundaries();
   lookupTests(false, false);
