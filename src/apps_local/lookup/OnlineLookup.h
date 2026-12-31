@@ -37,7 +37,9 @@ using Transport =
 
 constexpr int transportError(Status status) { return -static_cast<int>(status); }
 
-Status wikipedia(const Transport& send, const Passage& passage, const char* languageTag, Answer& answer);
+// With a key, the model names the article first. What it replied is left in named for the log.
+Status wikipedia(const Transport& send, const Passage& passage, const char* languageTag, const std::string& key,
+                 const std::string& model, Answer& answer, std::string& named);
 Status explain(const Transport& send, const Passage& passage, const char* language, const std::string& key,
                const std::string& model, Answer& answer);
 

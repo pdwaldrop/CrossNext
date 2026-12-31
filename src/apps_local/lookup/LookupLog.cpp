@@ -13,7 +13,8 @@ const char* statusName(const Status status) {
   return NAMES[static_cast<size_t>(status)];
 }
 
-void logLookup(const char* source, const Passage& passage, const char* outcome, const Answer& answer) {
+void logLookup(const char* source, const Passage& passage, const char* outcome, const Answer& answer,
+               const std::string& named) {
   constexpr char PATH[] = "/lookup-log.jsonl";
   constexpr size_t MAX_BYTES = 1024 * 1024;
   if (!Storage.exists(PATH)) return;
@@ -27,6 +28,7 @@ void logLookup(const char* source, const Passage& passage, const char* outcome, 
   doc["source"] = source;
   doc["query"] = passage.selection;
   doc["outcome"] = outcome;
+  if (!named.empty()) doc["named"] = named;
   doc["title"] = answer.title;
   doc["text"] = answer.text;
   doc["sentence"] = passage.sentence;

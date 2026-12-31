@@ -15,6 +15,7 @@ struct Reply {
 static std::deque<Reply> replies;
 static std::vector<std::string> urls;
 static std::string sentBody;
+static std::string named;
 static Headers sentHeaders;
 
 static const Transport fake = [](const char*, const std::string& url, const Headers& headers, const std::string& body,
@@ -29,10 +30,12 @@ static const Transport fake = [](const char*, const std::string& url, const Head
 };
 
 static Status wiki(std::deque<Reply> script, Answer& answer, const std::string& query = "caf\xC3\xA9 & tea",
-                   const char* sentence = "", const char* author = "") {
+                   const char* sentence = "", const char* author = "", const std::string& key = {}) {
   replies = std::move(script);
   urls.clear();
-  return wikipedia(fake, {query, sentence, "The Picture of Dorian Gray: A Novel", author, "", "", 0}, "pt-BR", answer);
+  named.clear();
+  return wikipedia(fake, {query, sentence, "The Picture of Dorian Gray: A Novel", author, "", "", 0}, "pt-BR", key,
+                   "some-model", answer, named);
 }
 
 static Status ask(Reply reply, Answer& answer) {
@@ -168,6 +171,25 @@ int main() {
   assert(sentBody.find(
              R"(Book: Book\nChapter: Two\nReader's position: 43% of the book\nText just before: He was ill.\n)") !=
          std::string::npos);
+
+  const auto reply = [](const char* title) {
+    return Reply{200, std::string(R"({"candidates":[{"content":{"parts":[{"text":")") + title + "\"}]}}]}"};
+  };
+  const auto lookUp = [&](std::deque<Reply> script, const char* query) {
+    return wiki(std::move(script), a, query, "He met Sextus.", "A B", "key");
+  };
+  const auto philosopher = page("Sextus of Chaeronea", "Sextus of Chaeronea was a Stoic philosopher.");
+  assert(lookUp({reply("\\\"Sextus of Chaeronea\\\"\\n"), philosopher}, "Sextus") == Status::Ok);
+  assert(a.title == "Sextus of Chaeronea" && named == a.title && urls.size() == 2);
+  assert(urls[1] == "https://pt.wikipedia.org/api/rest_v1/page/summary/Sextus%20of%20Chaeronea");
+  assert(sentHeaders.empty() && sentBody.empty());
+  assert(lookUp({reply("NONE")}, "Tandasis") == Status::NotFound && urls.size() == 1);
+  assert(lookUp({reply("BOOK")}, "Basil") == Status::OnlyBook && urls.size() == 1);
+  assert(lookUp({reply("Dorian"), novel}, "Basil") == Status::OnlyBook);
+  assert(lookUp({{429, "{}"}, philosopher}, "Sextus of Chaeronea") == Status::Ok && named == "HTTP 429");
+  assert(lookUp({{403, "{}"}, philosopher}, "Sextus of Chaeronea") == Status::Ok);
+  assert(lookUp({reply("Made up"), {404, "{}"}, philosopher}, "Sextus of Chaeronea") == Status::Ok);
+  assert(lookUp({{transportError(Status::Cancelled), ""}}, "Sextus") == Status::Cancelled && urls.size() == 1);
 
   std::vector<NearbyWord> words{{9, 13, "tion", false, false},
                                 {0, 3, "One", false, true},

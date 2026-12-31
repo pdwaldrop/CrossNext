@@ -203,20 +203,101 @@ std::string searchFromBook(const std::string& name, const Passage& passage) {
   return "intitle:\"" + name + "\" \"" + std::string(book) + "\" " + std::string(author);
 }
 
+Status generate(const Transport& send, const std::string& instructions, const Passage& passage, const std::string& key,
+                const std::string& model, std::string& text) {
+  JsonDocument doc;
+  doc["systemInstruction"]["parts"][0]["text"] = instructions;
+  std::string prompt;
+  const auto add = [&prompt](const char* label, const char* value) {
+    if (*value) prompt.append(label).append(value) += '\n';
+  };
+  add("Book: ", passage.book);
+  add("Author: ", passage.author);
+  add("Chapter: ", passage.chapter);
+  add("Reader's position: ", (std::to_string(passage.percent) + "% of the book").c_str());
+  add("Text just before: ", passage.nearby.c_str());
+  add("Sentence: ", passage.sentence);
+  prompt.append("Selected text: ").append(passage.selection);
+  doc["contents"][0]["role"] = "user";
+  doc["contents"][0]["parts"][0]["text"] = prompt;
+  std::string request;
+  serializeJson(doc, request);
+
+  std::string body;
+  const int code =
+      send("POST", "https://generativelanguage.googleapis.com/v1beta/models/" + encode(model) + ":generateContent",
+           {{"x-goog-api-key", key}, {"Content-Type", "application/json"}}, request, body);
+  if (code != 200) text = code < 0 ? body : "HTTP " + std::to_string(code);
+  if (code == 401 || code == 403 || (code == 400 && body.find("API_KEY_INVALID") != std::string::npos))
+    return Status::KeyRejected;
+  if (code == 404) return Status::ModelMissing;
+  if (code != 200) return failure(code);
+
+  doc.clear();
+  if (!read(body, R"({"candidates":[{"content":{"parts":[{"text":1,"thought":1}]}}]})", doc)) return Status::Failed;
+  for (JsonObjectConst part : doc["candidates"][0]["content"]["parts"].as<JsonArrayConst>())
+    if (!(part["thought"] | false)) text += part["text"] | "";
+  for (size_t at; (at = text.find("**")) != std::string::npos;) text.erase(at, 2);
+  trimEnd(text);
+  return text.empty() ? Status::Failed : Status::Ok;
+}
+
+Status nameArticle(const Transport& send, const Passage& passage, const std::string& site, const std::string& key,
+                   const std::string& model, std::string& named) {
+  const auto status = generate(
+      send,
+      "Someone reading a book selected some text and wants the Wikipedia article about it. Work out who or what the "
+      "selected text means at this point in the book, then reply with the exact title of the article about that "
+      "subject on " +
+          site +
+          ", and nothing else.\n"
+          "- For a real person, place, event, work, idea or figure from myth, name the article on that very one, not "
+          "on a namesake, on the name itself or on something merely related.\n"
+          "- For an ordinary word, name the article on the thing or idea it means there, if there is one.\n"
+          "- For a longer phrase, name the article on the main person, place or thing it refers to.\n"
+          "- For a character, place or thing from the book's own story, name its article only if it has one to "
+          "itself. Otherwise reply BOOK, and never name the article on the book, its series, an adaptation or a "
+          "list.\n"
+          "- If you know of no such article or cannot tell who or what is meant, reply NONE. A wrong article is "
+          "worse than none.",
+      passage, key, model, named);
+  if (status != Status::Ok) return status;
+  named.resize(std::min(named.find('\n'), named.size()));
+  std::erase(named, '"');
+  trimEnd(named);
+  return named == "NONE" ? Status::NotFound : named == "BOOK" ? Status::OnlyBook : Status::Ok;
+}
+
 }  // namespace
 
-Status wikipedia(const Transport& send, const Passage& passage, const char* languageTag, Answer& answer) {
+Status wikipedia(const Transport& send, const Passage& passage, const char* languageTag, const std::string& key,
+                 const std::string& model, Answer& answer, std::string& named) {
   const std::string query = withoutPossessive(passage.selection);
   const bool name = isSingleName(query, passage.sentence) || isTitledName(query);
   const std::string site = "https://" + std::string(languageTag, std::strcspn(languageTag, "-")) + ".wikipedia.org";
-  const std::string title = encode(query);
   std::string body;
-  int code = send("GET", site + "/api/rest_v1/page/summary/" + title, {}, {}, body);
   JsonDocument doc;
-  if (code == 200 && read(body, R"({"type":1,"title":1,"extract":1,"description":1})", doc) &&
-      !std::strcmp(doc["type"] | "", "standard")) {
+  int code;
+  const auto summary = [&](const std::string& title) {
+    body.clear();
+    code = send("GET", site + "/api/rest_v1/page/summary/" + encode(title), {}, {}, body);
+    if (code != 200 || !read(body, R"({"type":1,"title":1,"extract":1,"description":1})", doc) ||
+        std::strcmp(doc["type"] | "", "standard"))
+      return false;
     answer = {doc["title"] | "", doc["extract"] | ""};
     trimEnd(answer.text);
+    return true;
+  };
+  if (!key.empty()) {
+    const auto status = nameArticle(send, passage, site.substr(8), key, model, named);
+    if (status == Status::NotFound || status == Status::OnlyBook || status == Status::Cancelled) return status;
+    if (status == Status::Ok && summary(named)) {
+      if (isBookArticle(query, passage.book, answer.title)) return Status::OnlyBook;
+      if (!answer.text.empty() && !answer.title.starts_with("List of ") && !isListPage(answer.text)) return Status::Ok;
+      answer = {};
+    }
+  }
+  if (summary(query)) {
     if (isBookArticle(query, passage.book, answer.title)) return Status::OnlyBook;
     const bool wrongName = name && ((!isPluralOf(query, answer.title) && usesAsCommonWord(answer.text, query)) ||
                                     isOtherSubject(query, answer.title, answer.text) ||
@@ -267,8 +348,7 @@ Status wikipedia(const Transport& send, const Passage& passage, const char* lang
 
 Status explain(const Transport& send, const Passage& passage, const char* language, const std::string& key,
                const std::string& model, Answer& answer) {
-  JsonDocument doc;
-  doc["systemInstruction"]["parts"][0]["text"] =
+  const std::string instructions =
       std::string(
           "You help someone who is reading a book and wants to understand it better. Explain the selected text as "
           "the author uses it at this point. If it is in another language, translate it first. Then do what fits:\n"
@@ -298,39 +378,12 @@ Status explain(const Transport& send, const Passage& passage, const char* langua
           "context\"; name the author or the characters instead. Use plain text without Markdown, with an empty line "
           "between paragraphs, written in ") +
       language + ".";
-  std::string prompt;
-  const auto add = [&prompt](const char* label, const char* value) {
-    if (*value) prompt.append(label).append(value) += '\n';
-  };
-  add("Book: ", passage.book);
-  add("Author: ", passage.author);
-  add("Chapter: ", passage.chapter);
-  add("Reader's position: ", (std::to_string(passage.percent) + "% of the book").c_str());
-  add("Text just before: ", passage.nearby.c_str());
-  add("Sentence: ", passage.sentence);
-  prompt.append("Selected text: ").append(passage.selection);
-  doc["contents"][0]["role"] = "user";
-  doc["contents"][0]["parts"][0]["text"] = prompt;
-  std::string request;
-  serializeJson(doc, request);
-
-  std::string body;
-  const int code =
-      send("POST", "https://generativelanguage.googleapis.com/v1beta/models/" + encode(model) + ":generateContent",
-           {{"x-goog-api-key", key}, {"Content-Type", "application/json"}}, request, body);
-  if (code == 401 || code == 403 || (code == 400 && body.find("API_KEY_INVALID") != std::string::npos))
-    return Status::KeyRejected;
-  if (code == 404) return Status::ModelMissing;
-  if (code < 0) answer.text = body;
-  if (code != 200) return failure(code);
-
-  doc.clear();
-  if (!read(body, R"({"candidates":[{"content":{"parts":[{"text":1,"thought":1}]}}]})", doc)) return Status::Failed;
   std::string text;
-  for (JsonObjectConst part : doc["candidates"][0]["content"]["parts"].as<JsonArrayConst>())
-    if (!(part["thought"] | false)) text += part["text"] | "";
-  for (size_t at; (at = text.find("**")) != std::string::npos;) text.erase(at, 2);
-  trimEnd(text);
+  const auto status = generate(send, instructions, passage, key, model, text);
+  if (status != Status::Ok) {
+    answer.text = std::move(text);
+    return status;
+  }
   for (const std::string_view opening : {": ", " means "}) {
     const size_t length = std::strlen(passage.selection.c_str()) + opening.size();
     if (text.size() > length && text.compare(length - opening.size(), opening.size(), opening) == 0 &&

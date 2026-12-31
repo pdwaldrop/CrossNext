@@ -655,7 +655,8 @@ void DictionaryDefinitionActivity::lookUpOnline(const bool explain) {
     const auto& settings = onlinelookup::Settings::get();
     auto status = Status::Failed;
     std::string nearby;
-    if (explain && position.nearby) nearby = position.nearby();
+    const bool model = !settings.key.empty();
+    if (model && position.nearby) nearby = position.nearby();
     const onlinelookup::Passage passage{selection,
                                         source ? source->sentence : "",
                                         source ? source->book : "",
@@ -663,14 +664,16 @@ void DictionaryDefinitionActivity::lookUpOnline(const bool explain) {
                                         source ? source->chapter : "",
                                         nearby,
                                         position.percent};
+    if (model && !trustedtime::trustedNow()) trustedtime::syncNow(5000);
     if (explain) {
-      if (!trustedtime::trustedNow()) trustedtime::syncNow(5000);
       status = onlinelookup::explain(send, passage, I18N.getLanguageName(I18N.getLanguage()), settings.key,
                                      settings.model, answer);
       onlinelookup::logLookup("explain", passage, onlinelookup::statusName(status), answer);
     } else {
-      status = onlinelookup::wikipedia(send, passage, LANGUAGE_TAGS[static_cast<int>(I18N.getLanguage())], answer);
-      onlinelookup::logLookup("wikipedia", passage, onlinelookup::statusName(status), answer);
+      std::string named;
+      status = onlinelookup::wikipedia(send, passage, LANGUAGE_TAGS[static_cast<int>(I18N.getLanguage())], settings.key,
+                                       settings.model, answer, named);
+      onlinelookup::logLookup("wikipedia", passage, onlinelookup::statusName(status), answer, named);
       noArticle = status == Status::OnlyBook || status == Status::NotFound;
       if (noArticle)
         answer = {selection, status == Status::OnlyBook ? tr(STR_WIKIPEDIA_ONLY_BOOK) : tr(STR_WIKIPEDIA_NO_MATCH)};
