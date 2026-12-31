@@ -81,20 +81,19 @@ void ClipSelectionActivity::onEnter() {
       return;
     }
     selected = rangeStart = hit;
-    while (hyphenatedAcrossLines(rangeStart - 1)) --rangeStart;
-    while (hyphenatedAcrossLines(selected)) ++selected;
+    while (splitAcrossLines(rangeStart - 1)) --rangeStart;
+    while (splitAcrossLines(selected)) ++selected;
     ignoreInitialTouch = true;
   }
   requestUpdate();
 }
 
-bool ClipSelectionActivity::hyphenatedAcrossLines(const int index) const {
+bool ClipSelectionActivity::splitAcrossLines(const int index) const {
   if (index < 0 || index + 1 >= static_cast<int>(wordCount)) return false;
   const auto& word = words[index];
   const auto& next = words[index + 1];
-  const size_t length = std::strlen(word.text);
-  return next.row != word.row && next.pageOffset == word.pageOffset && !next.paragraphStart &&
-         word.endOffset != UINT32_MAX && next.startOffset == word.endOffset && length && word.text[length - 1] == '-';
+  return word.discretionaryHyphen && next.row != word.row && next.pageOffset == word.pageOffset &&
+         word.endOffset != UINT32_MAX && next.startOffset == word.endOffset;
 }
 
 bool ClipSelectionActivity::extractWords() {

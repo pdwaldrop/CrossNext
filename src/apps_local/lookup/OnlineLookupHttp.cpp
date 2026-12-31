@@ -19,7 +19,7 @@ Transport httpTransport(const std::function<bool()>& cancelled) {
       LOG_ERR("LOOKUP", "Insufficient heap");
       return transportError(Status::LowMemory);
     }
-    const HalMemory::PreferPsram external;
+    const HalMemory::PreferPsram external(128);
     for (int attempt = 0;; ++attempt) {
       freeink::SecureHttpClient http;
       // Only the request that carries a key needs a verified server; Wikipedia may use other roots.

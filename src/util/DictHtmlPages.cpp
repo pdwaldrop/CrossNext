@@ -233,7 +233,7 @@ bool writeNormalizedXhtml(const std::string& html, const Sink& sink) {
 bool buildDictionaryHtmlPages(GfxRenderer& renderer, const int fontId, const std::string& definition,
                               const uint16_t viewportWidth, const uint16_t viewportHeight,
                               std::vector<std::unique_ptr<Page>>& pagesOut) {
-  const HalMemory::PreferPsram external;
+  const HalMemory::PreferPsram external(0);
   if (HalMemory::getDefaultHeap().freeBytes < MIN_STYLED_FREE_HEAP ||
       HalMemory::getDefaultHeap().largestBlockBytes < MIN_STYLED_MAX_ALLOC) {
     LOG_ERR("DHTML", "Low heap for styled definition (%u free, %u max block)", HalMemory::getDefaultHeap().freeBytes,
@@ -284,14 +284,14 @@ bool buildDictionaryHtmlPages(GfxRenderer& renderer, const int fontId, const std
             limitReason = "page count";
           } else if (pageElements > MAX_STYLED_PAGE_ELEMENTS - retainedElements) {
             limitReason = "element count";
-          } else if (HalMemory::getDefaultHeap().freeBytes < MIN_STYLED_RETAIN_HEAP ||
-                     HalMemory::getDefaultHeap().largestBlockBytes < MIN_STYLED_RETAIN_ALLOC) {
+          } else if (HalMemory::getInternalHeap().freeBytes < MIN_STYLED_RETAIN_HEAP ||
+                     HalMemory::getInternalHeap().largestBlockBytes < MIN_STYLED_RETAIN_ALLOC) {
             limitReason = "free heap";
           }
           if (limitReason != nullptr) {
             LOG_ERR("DHTML", "Styled definition stopped on %s (pages=%u elements=%u free=%u contig=%u)", limitReason,
                     static_cast<unsigned>(pagesOut.size()), static_cast<unsigned>(retainedElements + pageElements),
-                    HalMemory::getDefaultHeap().freeBytes, HalMemory::getDefaultHeap().largestBlockBytes);
+                    HalMemory::getInternalHeap().freeBytes, HalMemory::getInternalHeap().largestBlockBytes);
             resourceLimitHit = true;
             pagesOut.clear();
             return;
