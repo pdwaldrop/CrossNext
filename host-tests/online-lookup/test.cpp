@@ -57,6 +57,15 @@ int main() {
   assert(a.title == "Mercury (planet)" && urls.size() == 2);
   assert(wiki({{404, "{}"}, {200, found}}, a, "mercury") == Status::Ok);
   assert(wiki({{404, "{}"}, {200, found}}, a, "quicksilver") == Status::NotFound);
+  const auto billy = [&a](const char* text) {
+    return wiki({{404, "{}"},
+                 {200, R"json({"query":{"pages":[{"index":1,"title":"Billy Pilgrim (duo)","extract":")json" +
+                           std::string(text) + "\"}]}}"}},
+                a, "Billy", "So Billy sat.", "Kurt Vonnegut");
+  };
+  assert(billy("Billy Pilgrim is an American folk rock duo based in Atlanta.") == Status::NotFound);
+  assert(billy("Billy Pilgrim were a folk rock band from Atlanta.") == Status::NotFound);
+  assert(billy("Billy Pilgrim was a singer of the rock band Queen.") == Status::Ok);
   assert(wiki({{404, "{}"}}, a, "Mercury", "He saw Mercury.") == Status::NotFound);
 
   const Reply herb{200, R"({"type":"standard","title":"Basil","extract":"Basil, or great basil, is a herb."})"};

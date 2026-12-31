@@ -104,6 +104,19 @@ bool isNamesake(const std::string& query, const std::string& about) {
                            "metal band", "punk band", "musical group", "manga series", "village in", "town in"});
 }
 
+// Bands and songs named after a character mention the book too.
+bool isMusicAct(const std::string& text) {
+  size_t start = std::string::npos;
+  for (const char* verb : {" is a", " are a", " was a", " were a"}) start = std::min(start, text.find(verb));
+  if (start == std::string::npos) return false;
+  size_t end = text.size();
+  for (const char* stop : {" from ", " formed ", " based ", " of ", " by ", " who ", ",", "."})
+    end = std::min(end, text.find(stop, start));
+  const auto kind = std::string_view(text).substr(start, end - start);
+  return kind.ends_with(" band") || kind.ends_with(" duo") || kind.ends_with(" group") || kind.ends_with(" song") ||
+         kind.ends_with(" album");
+}
+
 bool containsWords(const std::string_view text, const std::string_view words, size_t minimum) {
   const std::string plain = plainTitle(text);
   size_t count = 0;
@@ -188,7 +201,7 @@ Status wikipedia(const Transport& send, const Passage& passage, const char* lang
     const bool aboutBook = isBookArticle(query, passage.book, found);
     book |= aboutBook;
     if (text.empty() || aboutBook || !(name ? containsWords(found, query, 1) : sameSubject(query, found)) ||
-        found.starts_with("List of ") || isListPage(text) || isNamesake(query, text)) {
+        found.starts_with("List of ") || isListPage(text) || isNamesake(query, text) || (name && isMusicAct(text))) {
       if (answer.title.empty()) answer.title = std::move(found);
       continue;
     }
@@ -208,7 +221,8 @@ Status explain(const Transport& send, const Passage& passage, const char* langua
           "place, event or work, say briefly what that is. For the book's own characters and events, rely only on the "
           "text provided and on what has certainly been told before the reader's position. For a character, "
           "say who they are and add one telling trait the story has already shown, such as a habit or temperament, but "
-          "only if you are certain of it. Never say what happens to them, and leave out anything that might come "
+          "only if you are certain of it; otherwise say only who they are. Do not retell the plot. Never say what "
+          "happens to them, and leave out anything that might come "
           "later. Do not say that something was "
           "left out. If you are not sure, say so. Begin with the meaning itself, like a dictionary or a footnote. "
           "Never mention the sentence, passage, context, text or selection, so no phrases such as \"in this "
