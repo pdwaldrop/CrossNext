@@ -144,6 +144,7 @@ bool writeNormalizedXhtml(const std::string& html, const Sink& sink) {
 
   const size_t n = html.size();
   size_t i = 0;
+  int openLists = 0;
   while (i < n) {
     const char c = html[i];
     if (c == '<' && i + 1 < n && (html[i + 1] == '!' || html[i + 1] == '?')) {
@@ -189,6 +190,12 @@ bool writeNormalizedXhtml(const std::string& html, const Sink& sink) {
       if (closing && isVoid) {  // "</br>" — no XML equivalent, drop it
         i = j + 1;
         continue;
+      }
+      // Bullets keep subsenses and synonyms apart from the numbered senses.
+      if (!strcmp(nameBuf, "ol") || !strcmp(nameBuf, "ul")) {
+        if (closing) --openLists;
+        if (openLists > 0) nameBuf[0] = 'u';
+        if (!closing) ++openLists;
       }
       static constexpr const char* BLOCK_ELEMENTS[] = {"p",  "div", "dd", "dt", "li", "ol", "ul", "blockquote",
                                                        "h1", "h2",  "h3", "h4", "h5", "h6", "hr"};

@@ -71,6 +71,18 @@ bool isSingleName(const std::string& query, const std::string_view sentence) {
   return !sentence.substr(first).starts_with(query);
 }
 
+// "Lady Gwendolen" says no more about who is meant than "Gwendolen" does.
+bool isTitledName(const std::string& query) {
+  const size_t space = query.find(' ');
+  if (space == std::string::npos || query.find(' ', space + 1) != std::string::npos ||
+      !std::isupper(static_cast<unsigned char>(query[space + 1])))
+    return false;
+  const auto title = std::string_view(query).substr(0, space);
+  constexpr std::string_view TITLES[] = {"Lady", "Lord", "Sir", "Mr",  "Mr.",    "Mrs",     "Mrs.",    "Miss", "Ms",
+                                         "Ms.",  "Dame", "Dr",  "Dr.", "Doctor", "Captain", "Colonel", "Aunt", "Uncle"};
+  return std::find(std::begin(TITLES), std::end(TITLES), title) != std::end(TITLES);
+}
+
 bool usesAsCommonWord(const std::string& text, std::string word) {
   word[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(word[0])));
   for (size_t at = 0; (at = text.find(word, at)) != std::string::npos; at += word.size())
@@ -157,7 +169,7 @@ std::string searchFromBook(const std::string& name, const Passage& passage) {
 
 Status wikipedia(const Transport& send, const Passage& passage, const char* languageTag, Answer& answer) {
   const std::string query = withoutPossessive(passage.selection);
-  const bool name = isSingleName(query, passage.sentence);
+  const bool name = isSingleName(query, passage.sentence) || isTitledName(query);
   const std::string site = "https://" + std::string(languageTag, std::strcspn(languageTag, "-")) + ".wikipedia.org";
   const std::string title = encode(query);
   std::string body;
@@ -218,16 +230,16 @@ Status explain(const Transport& send, const Passage& passage, const char* langua
       std::string(
           "You help someone who is reading a book. Explain the selected text as the author uses it at this point in "
           "the story. If it is in another language, translate it first. If it names or alludes to a real person, "
-          "place, event or work, say briefly what that is. For the book's own characters and events, rely only on the "
-          "text provided and on what has certainly been told before the reader's position. For a character, "
-          "say who they are and add one telling trait the story has already shown, such as a habit or temperament, but "
-          "only if you are certain of it; otherwise say only who they are. Do not retell the plot. Never say what "
-          "happens to them, and leave out anything that might come "
-          "later. Do not say that something was "
-          "left out. If you are not sure, say so. Begin with the meaning itself, like a dictionary or a footnote. "
-          "Never mention the sentence, passage, context, text or selection, so no phrases such as \"in this "
-          "sentence\", \"here\" or \"in this context\". Use plain text without Markdown, at most 80 words, written "
-          "in ") +
+          "place, event or work, say briefly what that is. For the book's own characters and events, rely only on "
+          "the text provided and on what has certainly been told before the reader's position. If, and only if, the "
+          "selected text is itself a character's name, say who they are and add one telling trait the story has "
+          "already shown, such as a habit or temperament, but only if you are certain of it; otherwise say only who "
+          "they are. Do not describe characters who are not named in the selected text. Do not retell the plot. "
+          "Never say what happens to a character, and leave out anything that might come later. Do not say that "
+          "something was left out. If you are not sure, say so. Begin with the meaning itself, like a dictionary or "
+          "a footnote. Never mention the sentence, passage, context, text or selection, so no phrases such as \"in "
+          "this sentence\", \"here\" or \"in this context\". Use plain text without Markdown, at most 80 words, "
+          "written in ") +
       language + ".";
   std::string prompt;
   const auto add = [&prompt](const char* label, const char* value) {

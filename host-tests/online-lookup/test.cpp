@@ -57,6 +57,13 @@ int main() {
   assert(a.title == "Mercury (planet)" && urls.size() == 2);
   assert(wiki({{404, "{}"}, {200, found}}, a, "mercury") == Status::Ok);
   assert(wiki({{404, "{}"}, {200, found}}, a, "quicksilver") == Status::NotFound);
+  const Reply cecil{
+      200,
+      R"json({"query":{"pages":[{"index":1,"title":"Lady Gwendolen Cecil","extract":"An English author."}]}})json"};
+  assert(wiki({{404, "{}"}, cecil}, a, "Lady Gwendolen", "Lady Gwendolen left.", "Oscar Wilde") == Status::Ok);
+  assert(urls[1].find("intitle%3A%22Lady%20Gwendolen%22%20%22The%20Picture") != std::string::npos);
+  assert(wiki({{404, "{}"}, cecil}, a, "Gwendolen Cecil", "Gwendolen Cecil left.", "Oscar Wilde") == Status::Ok);
+  assert(urls[1].find("intitle") == std::string::npos);
   const auto billy = [&a](const char* text) {
     return wiki({{404, "{}"},
                  {200, R"json({"query":{"pages":[{"index":1,"title":"Billy Pilgrim (duo)","extract":")json" +
