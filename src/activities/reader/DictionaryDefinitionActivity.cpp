@@ -656,7 +656,10 @@ void DictionaryDefinitionActivity::lookUpOnline(const bool explain) {
     auto status = Status::Failed;
     std::string nearby;
     const bool model = !settings.key.empty();
-    if (model && position.nearby) nearby = position.nearby();
+    if (model && position.nearby) {
+      const HalMemory::PreferPsram external;
+      nearby = position.nearby();
+    }
     const onlinelookup::Passage passage{selection,
                                         source ? source->sentence : "",
                                         source ? source->book : "",

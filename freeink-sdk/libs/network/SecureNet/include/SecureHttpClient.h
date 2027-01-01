@@ -72,6 +72,8 @@ class SecureHttpClient {
     _insecure = false;
   }
   void setTimeout(uint32_t ms) { _timeoutMs = ms; }
+  // Limit for each TCP connect and TLS handshake; 0 uses setTimeout().
+  void setConnectTimeout(uint32_t ms) { _connectTimeoutMs = ms; }
   // Progress reporting for response bodies (download meters). Called after
   // each delivered chunk with the running byte count; never called for
   // drained redirect bodies. Returning false aborts the transfer (reported
@@ -433,7 +435,7 @@ class SecureHttpClient {
       } else if (_rootCA) {
         _secure.setCACert(_rootCA);
       }
-      _secure.setTimeout(_timeoutMs);
+      _secure.setTimeout(_connectTimeoutMs ? _connectTimeoutMs : _timeoutMs);
       _secure.setAbortCallback(shouldAbort);
       if (!_secure.connect(_host.c_str(), _port)) {
         if (_secure.aborted()) _aborted = true;
@@ -443,7 +445,7 @@ class SecureHttpClient {
       _connHttps = true;
     } else {
       _plain.setTimeout(_timeoutMs);
-      _plain.setConnectionTimeout(_timeoutMs);
+      _plain.setConnectionTimeout(_connectTimeoutMs ? _connectTimeoutMs : _timeoutMs);
       if (!_plain.connect(_host.c_str(), _port)) return false;
       _conn = &_plain;
       _connHttps = false;
@@ -626,6 +628,7 @@ class SecureHttpClient {
   bool _callbackAborted = false;
   bool _aborted = false;
   uint32_t _timeoutMs = 15000;
+  uint32_t _connectTimeoutMs = 0;
   std::vector<std::string> _headers;
 };
 

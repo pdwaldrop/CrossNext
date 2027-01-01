@@ -185,7 +185,11 @@ int main() {
   assert(lookUp({reply("Dorian"), novel}, "Basil") == Status::OnlyBook);
   assert(lookUp({{429, "{}"}, philosopher}, "Sextus of Chaeronea") == Status::Ok && named == "HTTP 429");
   assert(lookUp({{403, "{}"}, philosopher}, "Sextus of Chaeronea") == Status::Ok);
-  assert(lookUp({reply("Made up"), {404, "{}"}, philosopher}, "Sextus of Chaeronea") == Status::Ok);
+  assert(lookUp({reply("Made up"), {404, "{}"}}, "Catulus") == Status::NotFound && urls.size() == 2);
+  assert(lookUp({reply("Sextus"), {200, R"({"type":"disambiguation","title":"Sextus","extract":"x"})"}}, "Sextus") ==
+         Status::NotFound);
+  assert(lookUp({reply("Androgyny"), {transportError(Status::Failed), ""}}, "androgyne") == Status::Failed);
+  assert(lookUp({reply("BOOK")}, "androgyne") == Status::NotFound && urls.size() == 1);
   assert(lookUp({{transportError(Status::Cancelled), ""}}, "Sextus") == Status::Cancelled && urls.size() == 1);
 
   std::vector<NearbyWord> words{{9, 13, "tion", false, false},

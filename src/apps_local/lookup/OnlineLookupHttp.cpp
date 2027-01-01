@@ -11,9 +11,14 @@
 namespace onlinelookup {
 
 Transport httpTransport(const std::function<bool()>& cancelled) {
-  return [cancelled](const char* method, const std::string& url, const Headers& headers, const std::string& body,
-                     std::string& response) {
+  const auto begun = millis();
+  bool stalled = false;
+  return [cancelled, begun, stalled](const char* method, const std::string& url, const Headers& headers,
+                                     const std::string& body, std::string& response) mutable {
     constexpr size_t MAX_RESPONSE = 32 * 1024;
+    constexpr uint32_t MAX_LOOKUP_MS = 20000, MAX_CONNECT_MS = 5000, QUICK_FAILURE_MS = 3000;
+    if (stalled) return transportError(Status::Failed);
+    const auto stop = [&] { return cancelled() || millis() - begun >= MAX_LOOKUP_MS; };
     const auto heap = HalMemory::getDefaultHeap();
     if (heap.freeBytes < 45000 || heap.largestBlockBytes < 20000) {
       LOG_ERR("LOOKUP", "Insufficient heap");
@@ -27,7 +32,8 @@ Transport httpTransport(const std::function<bool()>& cancelled) {
         http.setInsecure();
       else
         http.setCACert(study::kBridgeCaRoots);
-      http.setTimeout(20000);
+      http.setTimeout(MAX_LOOKUP_MS);
+      http.setConnectTimeout(MAX_CONNECT_MS);
       http.setUserAgent("CrossNext/" CROSSPOINT_VERSION " (https://github.com/manuelx900/CrossNext)");
       if (headers.empty()) http.setFollowRedirects(2);
       if (!http.begin(url)) return transportError(Status::Failed);
@@ -41,7 +47,7 @@ Transport httpTransport(const std::function<bool()>& cancelled) {
             response.append(reinterpret_cast<const char*>(data), size);
             return true;
           },
-          cancelled);
+          stop);
       const auto internal = HalMemory::getInternalHeap();
       char report[128];
       std::snprintf(report, sizeof(report), "HTTP %d in %lu ms, internal heap %u, largest %u, lowest %u", status,
@@ -50,7 +56,8 @@ Transport httpTransport(const std::function<bool()>& cancelled) {
       LOG_INF("LOOKUP", "%s: %s", method, report);
       if (cancelled()) return transportError(Status::Cancelled);
       if (status > 0 && http.responseComplete()) return status;
-      if (attempt || millis() - started > 10000) {
+      stalled = millis() - started > QUICK_FAILURE_MS;
+      if (attempt || stalled) {
         response = report;
         return transportError(Status::Failed);
       }

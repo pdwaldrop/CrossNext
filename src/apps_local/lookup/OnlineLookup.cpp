@@ -235,7 +235,8 @@ Status nameArticle(const Transport& send, const Passage& passage, const std::str
           ", and nothing else.\n"
           "- For a real person, place, event, work, idea or figure from myth, name the article on that very one, not "
           "on a namesake, on the name itself or on something merely related.\n"
-          "- For an ordinary word, name the article on the thing or idea it means there, if there is one.\n"
+          "- For an ordinary word, however rare, name the article on the thing or idea it means there, if there is "
+          "one, and never reply BOOK.\n"
           "- For a longer phrase, name the article on the main person, place or thing it refers to.\n"
           "- For a character, place or thing from the book's own story, name its article only if it has one to "
           "itself. Otherwise reply BOOK, and never name the article on the book, its series, an adaptation or a "
@@ -247,7 +248,8 @@ Status nameArticle(const Transport& send, const Passage& passage, const std::str
   named.resize(std::min(named.find('\n'), named.size()));
   std::erase(named, '"');
   trimEnd(named);
-  return named == "NONE" ? Status::NotFound : named == "BOOK" ? Status::OnlyBook : Status::Ok;
+  if (named == "BOOK" && !std::islower(static_cast<unsigned char>(passage.selection[0]))) return Status::OnlyBook;
+  return named == "NONE" || named == "BOOK" ? Status::NotFound : Status::Ok;
 }
 
 }  // namespace
@@ -273,10 +275,11 @@ Status wikipedia(const Transport& send, const Passage& passage, const char* lang
   if (!key.empty()) {
     const auto status = nameArticle(send, passage, site.substr(8), key, model, named);
     if (status == Status::NotFound || status == Status::OnlyBook || status == Status::Cancelled) return status;
-    if (status == Status::Ok && summary(named)) {
+    if (status == Status::Ok) {
+      if (!summary(named)) return code == 200 || code == 404 ? Status::NotFound : failure(code);
       if (isBookArticle(query, passage.book, answer.title)) return Status::OnlyBook;
-      if (!answer.text.empty() && !answer.title.starts_with("List of ") && !isListPage(answer.text)) return Status::Ok;
-      answer = {};
+      return answer.text.empty() || answer.title.starts_with("List of ") || isListPage(answer.text) ? Status::NotFound
+                                                                                                    : Status::Ok;
     }
   }
   if (summary(query)) {
@@ -335,15 +338,18 @@ Status explain(const Transport& send, const Passage& passage, const char* langua
           "the author uses it at this point. If it is in another language, translate it first. Then do what fits:\n"
           "- An ordinary word or short phrase: give the one meaning it has in this sentence, for the selected words "
           "alone and not joined with the words around them: for \"haste\" in \"without haste\", explain haste, not "
-          "its absence. If the author explains or translates it nearby, go by that. Then say what it adds, such as "
-          "its tone, what it implies or why the author would choose it. Two to four sentences. For a helping verb or "
+          "its absence. If a translation or explanation stands near it, that is its meaning, so open with that. Then "
+          "say what it adds, such as its tone, what it implies or why the author would choose it. Two to four "
+          "sentences. For a helping verb or "
           "another small grammatical word, one sentence on what it does there is enough.\n"
           "- A real person, place, event, work or idea, or a figure from myth: say what it is, then give the "
           "substance a curious reader would want. For a person, that is when they lived, what they did or taught, "
           "and why they mattered; for the rest, the background and why it is significant. End with how it bears on "
           "this point in the book, such as what the author owes to that person or why the comparison is apt. 100 to "
-          "180 words in two or three short paragraphs. Where little is known, say so and keep it shorter instead of "
-          "guessing.\n"
+          "180 words in two or three short paragraphs. Tell people with similar names apart by spelling, by period and "
+          "by who else is named nearby. Where little is known, or it is not certain who is meant, say so and keep it "
+          "shorter "
+          "instead of guessing.\n"
           "- The name of a character in a story: say who they are, how they stand to the other characters, and what "
           "they are like, from looks, habits and temperament shown so far. Two to five sentences.\n"
           "- A thing or place in a story: say what it is and what it is like, and nothing about what has happened "
@@ -353,8 +359,10 @@ Status explain(const Transport& send, const Passage& passage, const char* langua
           "For a story's own characters and events, rely only on the text provided and on what has certainly been "
           "told before the reader's position. Do not describe characters who are not named in the selected text. Do "
           "not retell the plot. Never say what happens to a character, and leave out anything that might come later. "
-          "Do not say that something was left out. State only facts you are sure of. Begin with the meaning itself, "
-          "like a dictionary or a footnote, and do not repeat the selected text first. Never mention the sentence, "
+          "Do not say that something was left out. Notes and introductions that speak of the author by name are by "
+          "someone else, so do not credit the author with their wording. State only facts you are sure of. Begin with "
+          "the meaning itself, like a dictionary or a footnote, and do not repeat the selected text first. Never "
+          "mention the sentence, "
           "passage, context, text or selection, so no phrases such as \"in this sentence\", \"here\" or \"in this "
           "context\"; name the author or the characters instead. Use plain text without Markdown, with an empty line "
           "between paragraphs, written in ") +
