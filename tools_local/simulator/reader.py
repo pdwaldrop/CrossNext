@@ -78,6 +78,13 @@ class Reader:
     def swipe(self, x1, y1, x2, y2, ms=250):
         self.send(f"SWIPE:{int(x1)},{int(y1)},{int(x2)},{int(y2)},{ms}")
 
+    def drag(self, *points, step_ms=120):
+        """Touch the first point, pass through the others and lift at the last."""
+        for n, (x, y) in enumerate(points):
+            self.send(f"{'MOVE' if n else 'TOUCH'}:{int(x)},{int(y)}")
+            time.sleep(step_ms / 1000)
+        self.send(f"LIFT:{int(points[-1][0])},{int(points[-1][1])}")
+
     def press(self, button, hold_ms=80):
         self.send(f"{button}:{hold_ms}")
 
