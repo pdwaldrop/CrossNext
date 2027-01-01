@@ -57,14 +57,15 @@ class Gateway(socketserver.ThreadingTCPServer):
                 return rule
         return {"status": 404, "body": ""}
 
-    def live(self, method, url, body):
+    def live(self, method, url, body, headers):
         name = hashlib.sha256(f"{method} {url}".encode() + body).hexdigest()[:24] + ".json"
         kept = self.cache / name if self.cache else None
         if kept and kept.exists():
             answer = json.loads(kept.read_text())
             return answer["status"], answer["body"].encode()
+        passed = {name: headers[name] for name in ("content-type", "x-goog-api-key") if name in headers}
         request = urllib.request.Request(url, data=body or None, method=method,
-                                         headers={"User-Agent": "CrossNext-simulator/1.0"})
+                                         headers={"User-Agent": "CrossNext-simulator/1.0", **passed})
         try:
             with urllib.request.urlopen(request, timeout=20) as reply:
                 status, text = reply.status, reply.read()
@@ -106,15 +107,15 @@ class Connection(socketserver.StreamRequestHandler):
             if len(first) < 2:
                 return
             body = self.rfile.read(int(headers.get("content-length", 0)))
-            if not self.answer(first[0], f"https://{host}{first[1]}", body):
+            if not self.answer(first[0], f"https://{host}{first[1]}", body, headers):
                 return
 
-    def answer(self, method, url, body):
+    def answer(self, method, url, body, headers):
         rule = self.server.rule_for(f"{method} {url}")
         self.server.requests.append({"method": method, "url": url, "body": body.decode("utf-8", "replace")})
         time.sleep(rule.get("delay_ms", 0) / 1000)
         if rule.get("live"):
-            status, reply = self.server.live(method, url, body)
+            status, reply = self.server.live(method, url, body, headers)
         else:
             reply = rule.get("body", "")
             reply = (reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False)).encode()

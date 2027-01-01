@@ -196,9 +196,11 @@ def panel_bottom(shot):
     return next(y for y in range(shot.height - 1, 0, -1) if is_wide(shot, y))
 
 
-def rules_for(entry, live):
+def rules_for(entry, live, ai):
     """What the internet said when the reader asked."""
     model = "generativelanguage.googleapis.com"
+    if ai:
+        return [{"match": model, "live": True}, {"match": "wikipedia.org", "live": True}]
     if entry["source"] == "explain":
         return [{"match": model, "body": model_says(entry["text"])}]
     rules = [{"match": model, "body": model_says(entry.get("named", "NONE"))}]
@@ -226,7 +228,7 @@ def prepare(card, entries, book):
     (card / "lookup-log.jsonl").write_text("")
 
 
-def replay(card, entries, book=None, live=False, cache=None, shots=None, environment=None):
+def replay(card, entries, book=None, live=False, cache=None, shots=None, environment=None, ai=False):
     prepare(card, entries, book)
     results, previous, location = [], None, None
     gateway = Gateway(cache=cache)
@@ -252,7 +254,7 @@ def replay(card, entries, book=None, live=False, cache=None, shots=None, environ
                 results.append((entry, None))
                 continue
             if entry["source"] != "dictionary":
-                gateway.rules = rules_for(entry, live)
+                gateway.rules = rules_for(entry, live, ai)
                 answer = session.online(entry["source"])
                 time.sleep(0.3)
             results.append((entry, answer))
@@ -271,7 +273,9 @@ def main():
     parser.add_argument("--only", help="only lookups from books whose title contains this")
     parser.add_argument("--book", help="an EPUB on the card, as the reader names it: /books/Title.epub")
     parser.add_argument("--live", action="store_true", help="ask Wikipedia where the log has no article")
-    parser.add_argument("--cache", type=pathlib.Path, help="folder that keeps Wikipedia's answers")
+    parser.add_argument("--ai", action="store_true",
+                        help="ask the real Gemini and Wikipedia; the network has to put the key in x-goog-api-key")
+    parser.add_argument("--cache", type=pathlib.Path, help="folder that keeps the real answers")
     parser.add_argument("--shots", type=pathlib.Path, help="folder for a picture of each answer")
     options = parser.parse_args()
     entries = [json.loads(line) for line in options.log.read_text().splitlines()]
@@ -281,7 +285,8 @@ def main():
     entries = [entry for entry in entries if (options.only or "") in entry["book"]
                and entry["source"] in ("dictionary", "wikipedia", "explain")]
     same = 0
-    for logged, now in replay(options.card, entries, options.book, options.live, options.cache, options.shots):
+    for logged, now in replay(options.card, entries, options.book, options.live, options.cache, options.shots,
+                              ai=options.ai):
         differs = ["not found in the book"] if now is None else [
             f"{field}: {logged.get(field)!r} on the reader, {now.get(field)!r} here"
             for field in ("query", "outcome", "title", "named", "sentence", "text", "chapter")
