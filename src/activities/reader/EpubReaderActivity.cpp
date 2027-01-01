@@ -80,6 +80,7 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "network/WifiPowerSaveGuard.h"
+#include "platform/sim_page_words.h"
 #include "util/BookmarkUtil.h"
 #include "util/ButtonNavigator.h"
 #include "util/DictionaryRegistry.h"
@@ -2883,6 +2884,9 @@ void EpubReaderActivity::renderContents(Page& content, const int orientedMarginT
                                         const int orientedMarginBottom, const int orientedMarginLeft) {
   auto* page = &content;
   performance::Scope drawing(performance::Stage::Draw);
+#ifdef SIMULATOR
+  simulator::reportPageWords(content, renderer, SETTINGS.getReaderFontId(), orientedMarginLeft, orientedMarginTop);
+#endif
   const auto t0 = millis();
   const int fontId = SETTINGS.getReaderFontId();
   ImageBlock::clearRenderFailures();

@@ -1045,6 +1045,89 @@ def main(env):
         marker="wasCapacitivePagePressed",
     )
 
+    # The glass hides different edges than the simulator's default; text wraps by it.
+    patch(
+        src / "BoardConfig.h",
+        "    ACTIVE = XTEINK_X4_PRO;",
+        "    ACTIVE = XTEINK_X4_PRO;\n    ACTIVE.viewableInsets = {10, 1, 0, 1};",
+        "X4 Pro bezel insets (docs/bezel-insets.md)",
+        marker="{10, 1, 0, 1}",
+    )
+    # Input and screenshots on demand: CROSSPOINT_SIM_CONTROL names a FIFO whose lines are the
+    # input script's actions without a time, plus SHOT:<path> and TOUCH:, MOVE: and LIFT:<x>,<y>
+    # for drags. A schedule fixed at launch cannot
+    # wait for a page to open or for an answer to arrive.
+    patch(
+        src / "HalGPIO.cpp",
+        "void initializeSyntheticEvents() {\n"
+        "  if (syntheticEventsInitialized)\n"
+        "    return;\n"
+        "  syntheticEventsInitialized = true;\n\n"
+        '  const char *script = std::getenv("CROSSPOINT_SIM_INPUT_SCRIPT");\n'
+        "  if (!script || script[0] == '\\0')\n"
+        "    return;\n\n"
+        "  const std::string spec(script);\n",
+        "void addSyntheticEvents(const std::string &spec) {\n",
+        "on-demand input (script parser)",
+        marker="void addSyntheticEvents(",
+    )
+    patch(
+        src / "HalGPIO.cpp",
+        "void processSyntheticEvents() {\n  initializeSyntheticEvents();\n  const unsigned long now = millis();\n",
+        "void readControl() {\n"
+        '  static const char *path = std::getenv("CROSSPOINT_SIM_CONTROL");\n'
+        "  static const int fd = path ? ::open(path, O_RDWR | O_NONBLOCK) : -1;\n"
+        "  static std::string pending;\n"
+        "  char buffer[512];\n"
+        "  ssize_t count;\n"
+        "  while (fd >= 0 && (count = ::read(fd, buffer, sizeof(buffer))) > 0)\n"
+        "    pending.append(buffer, static_cast<size_t>(count));\n"
+        "  for (size_t end; (end = pending.find('\\n')) != std::string::npos; pending.erase(0, end + 1)) {\n"
+        "    const std::string line = pending.substr(0, end);\n"
+        "    float x = 0, y = 0, toX = 0, toY = 0;\n"
+        "    unsigned long unused = 0;\n"
+        '    if (line.rfind("SHOT:", 0) == 0)\n'
+        "      simulatorRequestScreenshot(line.substr(5));\n"
+        "    else if (parseTouchSpec(line.substr(line.find(':') + 1), x, y, toX, toY, unused, false) &&\n"
+        '             (line.rfind("TOUCH:", 0) == 0 || line.rfind("MOVE:", 0) == 0 || line.rfind("LIFT:", 0) == 0))\n'
+        "      line[0] == 'T' ? beginTouch(x, y) : line[0] == 'M' ? moveTouch(x, y) : endTouch(x, y);\n"
+        "    else\n"
+        '      addSyntheticEvents(std::to_string(millis()) + ":" + line);\n'
+        "  }\n"
+        "}\n\n"
+        "void processSyntheticEvents() {\n"
+        "  if (!syntheticEventsInitialized) {\n"
+        "    syntheticEventsInitialized = true;\n"
+        '    if (const char *script = std::getenv("CROSSPOINT_SIM_INPUT_SCRIPT"))\n'
+        "      addSyntheticEvents(script);\n"
+        "  }\n"
+        "  readControl();\n"
+        "  const unsigned long now = millis();\n",
+        "on-demand input (control FIFO)",
+        marker="void readControl()",
+    )
+    patch(
+        src / "HalGPIO.cpp",
+        '#include "HalGPIO.h"',
+        '#include "HalGPIO.h"\n\n'
+        "#include <fcntl.h>\n"
+        "#include <unistd.h>\n\n"
+        "#include <string>\n\n"
+        "void simulatorRequestScreenshot(const std::string &path);",
+        "on-demand input (declarations)",
+        marker="simulatorRequestScreenshot(const",
+    )
+    patch(
+        src / "HalDisplay.cpp",
+        "HalDisplay::HalDisplay() {}",
+        "void simulatorRequestScreenshot(const std::string &path) {\n"
+        "  initializeScreenshotEvents();\n"
+        "  screenshotEvents.push_back({millis(), path});\n"
+        "}\n\n"
+        "HalDisplay::HalDisplay() {}",
+        "on-demand screenshots",
+        marker="void simulatorRequestScreenshot(",
+    )
     # Look up, BookOrbit and the reader use HAL calls newer than the pinned simulator.
     patch(
         src / "HalMemory.h",
