@@ -1045,6 +1045,75 @@ def main(env):
         marker="wasCapacitivePagePressed",
     )
 
+    # Look up, BookOrbit and the reader use HAL calls newer than the pinned simulator.
+    patch(
+        src / "HalMemory.h",
+        "  static PsramBuffer allocatePsram(size_t bytes);",
+        "  static PsramBuffer allocatePsram(size_t bytes);\n"
+        "  static void *reallocatePsram(void *buffer, size_t bytes);\n"
+        "  struct PreferPsram {\n"
+        "    PreferPsram() {}\n"
+        "    ~PreferPsram() {}\n"
+        "  };",
+        "HalMemory PSRAM reallocation and preference (header)",
+        marker="reallocatePsram",
+    )
+    patch(
+        src / "HalMemory.cpp",
+        "HalMemory::PsramBuffer HalMemory::allocatePsram(const size_t bytes) {",
+        "void *HalMemory::reallocatePsram(void *buffer, const size_t bytes) {\n"
+        "  return heap_caps_realloc(buffer, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);\n"
+        "}\n\n"
+        "HalMemory::PsramBuffer HalMemory::allocatePsram(const size_t bytes) {",
+        "HalMemory PSRAM reallocation (implementation)",
+        marker="HalMemory::reallocatePsram",
+    )
+    patch(
+        src / "Print.h",
+        "  size_t println(const char *s) {",
+        "  size_t print(char c) { return write(static_cast<uint8_t>(c)); }\n"
+        "  size_t println(const char *s) {",
+        "Print::print(char)",
+        marker="print(char c)",
+    )
+    patch(
+        src / "HalFrontlight.h",
+        "  void setOn(bool on);",
+        "  void setOn(bool on);\n  void setSleepPreview(bool) {}",
+        "HalFrontlight::setSleepPreview (no light on a host)",
+        marker="setSleepPreview",
+    )
+    patch(
+        src / "MD5Builder_linux.h",
+        "  String toString() const {",
+        "  void getBytes(uint8_t *out) const { memcpy(out, digest_, sizeof(digest_)); }\n\n"
+        "  String toString() const {",
+        "MD5Builder::getBytes",
+        marker="getBytes(",
+    )
+    patch(
+        src / "WiFi.h",
+        "  void mode(int mode) {\n"
+        "    currentMode = static_cast<wifi_mode_t>(mode);\n"
+        "    if (mode == WIFI_OFF)\n"
+        "      currentStatus = WL_DISCONNECTED;\n",
+        "  bool mode(int mode) {\n"
+        "    currentMode = static_cast<wifi_mode_t>(mode);\n"
+        "    if (mode == WIFI_OFF)\n"
+        "      currentStatus = WL_DISCONNECTED;\n"
+        "    return true;\n",
+        "WiFi.mode reports success",
+        marker="bool mode(int mode)",
+    )
+    patch(
+        src.parent.parent / "AnimatedGIF" / "src" / "AnimatedGIF.cpp",
+        '#include "AnimatedGIF.h"',
+        "#include <Arduino.h>\n"
+        '#include "AnimatedGIF.h"',
+        "AnimatedGIF host clock",
+        marker="<Arduino.h>",
+    )
+
     # -- the seam, checked rather than remembered -------------------------------
     #
     patch_checked_enumeration(src)

@@ -24,3 +24,6 @@ Import("env")  # noqa: F821  (SCons injects this)
 if sys.platform.startswith("linux"):
     env.Append(LIBS=["crypto"])  # noqa: F821
     print("[sim-host-libs] linking libcrypto for the simulator's MD5Builder")
+
+# Ahead of the simulator package, whose own HTTP client is a stand-in for the firmware's.
+env.Append(CCFLAGS=["-I" + env.subst("$PROJECT_DIR/sim-stubs/network")])  # noqa: F821
