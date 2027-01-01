@@ -771,6 +771,7 @@ void EpubReaderActivity::loop() {
   }
 
   if (bookOrbitWakePending.load(std::memory_order_relaxed) && runBookOrbitWakeSync(readerInput)) return;
+  if (bookOrbitOfferUnread && !readerInput && offerBookOrbitPosition()) return;
   if (!readerInput) flushBookOrbitPending();
 
   {
@@ -1541,6 +1542,22 @@ bool EpubReaderActivity::launchKOReaderSync(bool bookOrbit) {
   return true;
 }
 
+bool EpubReaderActivity::offerBookOrbitPosition() {
+  if (!presentationComplete() || overlay != Overlay::None) return false;
+  bookOrbitOfferUnread = false;
+  if (!bookorbit::Store::get().authenticated()) return false;
+  const auto fraction = bookorbit::takePositionOffer(*epub);
+  if (!fraction) return false;
+  char message[128];
+  snprintf(message, sizeof(message), tr(STR_BOOKORBIT_POSITION_OFFER), *fraction * 100);
+  const char* options[] = {tr(STR_BOOKORBIT_SYNC_POSITION), tr(STR_BOOKORBIT_NOT_NOW)};
+  loadFailurePopup.showMessage(tr(STR_BOOKORBIT), message, options, 2, 0, [this](const int index) {
+    if (index == 0) launchKOReaderSync(true);
+  });
+  requestUpdate();
+  return true;
+}
+
 void EpubReaderActivity::applyInitialOrientation() {
   ReaderActivity::applyInitialOrientation();
   appliedOrientation = SETTINGS.orientation;
@@ -2124,7 +2141,7 @@ void EpubReaderActivity::syncBookOrbit(const bookorbit::SyncCallbacks& callbacks
     saveMatchingPositions();
     return;
   }
-  if (decision == bookorbit::Decision::Skip) {
+  if (decision == bookorbit::Decision::Skip && hasBaseline) {
     LOG_INF("ORBIT", "Skipped sync: no eligible progress change");
     return;
   }
@@ -2143,6 +2160,10 @@ void EpubReaderActivity::syncBookOrbit(const bookorbit::SyncCallbacks& callbacks
   const auto direction = compareProgress(readingPosition, local.fraction, mapped, remote.fraction);
   if (direction == ProgressComparison::Synchronized) {
     saveMatchingPositions();
+    return;
+  }
+  if (decision == bookorbit::Decision::Skip) {
+    if (bookorbit::savePositionOffer(*epub, remote)) bookOrbitOfferUnread = true;
     return;
   }
   if (decision == bookorbit::Decision::Upload) {

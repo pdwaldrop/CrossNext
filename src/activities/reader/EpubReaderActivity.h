@@ -43,6 +43,7 @@ class EpubReaderActivity final : public ReaderActivity {
   bool bookOrbitPendingStored = false;
   bool bookOrbitPendingRetry = false;
   bool bookOrbitApplyingRemote = false;
+  bool bookOrbitOfferUnread = true;
   bool bookOrbitLayoutReposition = false;
   bool isNewBookOrbitPosition(int spine, int page) const;
   void noteBookOrbitPositionSaved(bool localChange);
@@ -273,6 +274,7 @@ class EpubReaderActivity final : public ReaderActivity {
   void applyProgressChange(const ProgressChangeResult& progress);
   void applyProgressChangeLocked(const ProgressChangeResult& progress);
   bool launchKOReaderSync(bool bookOrbit = false);
+  bool offerBookOrbitPosition();
   unsigned long confirmLongPressThreshold() const;
   void toggleAutoPageTurn(uint8_t selectedPageTurnOption);
   void loadCachedBookmarks();

@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 
 #include "BookOrbitPolicy.h"
@@ -56,6 +57,8 @@ ServerIdentity readServerIdentity(const Store& account, const std::function<bool
 bool readBaseline(const std::string& document, Baseline& baseline);
 void writeBaseline(const std::string& document, const ServerIdentity& identity, const Position& local,
                    const Position& remote, const LandingPage& landing = {});
+bool savePositionOffer(const Epub& book, const Position& remote);
+std::optional<float> takePositionOffer(const Epub& book);
 KOReaderSyncClient::Error uploadAndConfirm(const KOReaderProgress& progress, const KOReaderEndpoint& endpoint,
                                            Position& confirmed, bool classifyMissingBook = false);
 
