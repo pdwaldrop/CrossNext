@@ -26,6 +26,7 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "network/WifiPowerSaveGuard.h"
+#include "util/ButtonNavigator.h"
 #include "util/DictHtmlPages.h"
 #include "util/DictionaryLookupWord.h"
 #include "util/HtmlToPlainText.h"
@@ -386,6 +387,12 @@ void DictionaryDefinitionActivity::loop() {
     return;
   }
   if (actionPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
+  int heldX = 0, heldY = 0;
+  // Waiting out a refresh here would miss a button pressed during it.
+  if (RenderLock::peek() && !gpio.wasAnyPressed() && !gpio.wasAnyReleased() && !mappedInput.wasScreenTouchReleased() &&
+      !mappedInput.isScreenTouchHeld(heldX, heldY)) {
+    return;
+  }
   RenderLock lock;
   const auto routed = routeTouch(mappedInput);
   if (!mappedInput.hasTouch() && (canUseWikipedia() || canExplain()) &&
@@ -448,7 +455,6 @@ void DictionaryDefinitionActivity::loop() {
     lookupMessageVisible = false;
     requestUpdate();
   }
-  int heldX = 0, heldY = 0;
   if (lookupDictionary && view != View::Missing && routingReady() && mappedInput.wasScreenLongPress(heldX, heldY)) {
     pendingWord = wordAt(heldX, heldY);
     if (!pendingWord.empty()) {
@@ -483,8 +489,8 @@ void DictionaryDefinitionActivity::loop() {
       return;
     }
   }
-  buttonNavigator.onNext([this] { turnPage(1); });
-  buttonNavigator.onPrevious([this] { turnPage(-1); });
+  ButtonNavigator::onNextPress([this] { turnPage(1); });
+  ButtonNavigator::onPreviousPress([this] { turnPage(-1); });
 }
 
 // Draws the current page: a styled Page when the HTML layout succeeded,
