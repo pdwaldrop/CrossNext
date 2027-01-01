@@ -15,7 +15,6 @@
 #include "apps_local/words/VocabularyStorage.h"
 #include "components/OptionPopup.h"
 #include "components/UiAppHost.h"
-#include "util/ButtonNavigator.h"
 #include "util/Dictionary.h"
 
 // Paged viewer for one dictionary definition. HTML definitions are laid out
@@ -132,7 +131,6 @@ class DictionaryDefinitionActivity final : public Activity, protected UiAppHost 
   int totalPages = 1;
   int linesPerPage = 1;
   int definitionFontId = 0;
-  ButtonNavigator buttonNavigator;
   vocabulary::CaptureNotice captureNotice;
   std::unique_ptr<vocabulary::Context> source;
   char dictionaryName[32]{}, sourceLanguage[32]{};
