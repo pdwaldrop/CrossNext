@@ -186,7 +186,7 @@ std::string searchFromBook(const std::string& name, const Passage& passage) {
 }
 
 Status generate(const Transport& send, const std::string& instructions, const Passage& passage, const std::string& key,
-                const std::string& model, std::string& text) {
+                const std::string& model, std::string& text, const std::string& closing = {}) {
   JsonDocument doc;
   doc["systemInstruction"]["parts"][0]["text"] = instructions;
   std::string prompt;
@@ -199,7 +199,7 @@ Status generate(const Transport& send, const std::string& instructions, const Pa
   add("Reader's position: ", (std::to_string(passage.percent) + "% of the book").c_str());
   add("Text just before: ", passage.nearby.c_str());
   add("Sentence: ", passage.sentence);
-  prompt.append("Selected text: ").append(passage.selection);
+  prompt.append("Selected text: ").append(passage.selection).append(closing);
   doc["contents"][0]["role"] = "user";
   doc["contents"][0]["parts"][0]["text"] = prompt;
   std::string request;
@@ -256,8 +256,9 @@ Status nameArticle(const Transport& send, const Passage& passage, const std::str
 
 Status wikipedia(const Transport& send, const Passage& passage, const char* languageTag, const std::string& key,
                  const std::string& model, Answer& answer, std::string& named) {
-  const std::string query = withoutPossessive(passage.selection);
+  std::string query = withoutPossessive(passage.selection);
   const bool name = isSingleName(query, passage.sentence) || isTitledName(query);
+  for (size_t at; (at = query.find("\u2019")) != std::string::npos;) query.replace(at, 3, "'");
   const std::string site = "https://" + std::string(languageTag, std::strcspn(languageTag, "-")) + ".wikipedia.org";
   std::string body;
   JsonDocument doc;
@@ -356,8 +357,8 @@ Status explain(const Transport& send, const Passage& passage, const char* langua
           "with it or because of it. One to three sentences.\n"
           "- A longer phrase or passage: restate all of it in plain words, from its beginning to its end. Then "
           "explain the names, allusions and ideas in it, and what the author is getting at. Up to 180 words.\n"
-          "For a story's own characters and events, rely only on the text provided and on what has certainly been "
-          "told before the reader's position. Do not describe characters who are not named in the selected text. Do "
+          "Of a story's own characters and events, tell only what the reader knows by this point. Do not describe "
+          "characters who are not named in the selected text. Do "
           "not retell the plot. Never say what happens to a character, and leave out anything that might come later. "
           "Do not say that something was left out. Notes and introductions that speak of the author by name are by "
           "someone else, so do not credit the author with their wording. State only facts you are sure of. Begin with "
@@ -367,8 +368,19 @@ Status explain(const Transport& send, const Passage& passage, const char* langua
           "context\"; name the author or the characters instead. Use plain text without Markdown, with an empty line "
           "between paragraphs, written in ") +
       language + ".";
+  const std::string closing =
+      "\n\nFirst decide which kind of text was selected. If it is a real person, place, event, work or idea, a figure "
+      "from history or myth, a foreign phrase or an ordinary word, explain it fully from your own knowledge, with the "
+      "background and dates the lines above do not give. Only if it is a character, place or thing invented for this "
+      "story, the reader has read only " +
+      std::to_string(passage.percent) +
+      "% of it and must not learn anything new about the plot from you. Say in your own words who or what it is, how "
+      "it stands to the others and what it is like. Use the lines above, and add only what the story makes plain when "
+      "it first introduces them, such as their work, looks and manner. Unless the lines above state it, never mention "
+      "anyone's secrets, parentage, past, injuries, motives, loves, crimes, defeats, victories or death, nor anything "
+      "they will do.";
   std::string text;
-  const auto status = generate(send, instructions, passage, key, model, text);
+  const auto status = generate(send, instructions, passage, key, model, text, closing);
   if (status != Status::Ok) {
     answer.text = std::move(text);
     return status;

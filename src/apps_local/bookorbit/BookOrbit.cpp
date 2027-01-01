@@ -1,7 +1,9 @@
 #include "BookOrbit.h"
 
+#include <Epub.h>
 #include <HalMemory.h>
 #include <HalStorage.h>
+#include <KOReaderDocumentId.h>
 #include <LibraryFormat.h>
 #include <Logging.h>
 #include <MD5Builder.h>
@@ -18,6 +20,7 @@
 #include <string_view>
 
 #include "WifiCredentialStore.h"
+#include "apps_local/reading/ReadingStatsCore.h"
 #include "util/DeviceHostname.h"
 
 namespace bookorbit {
@@ -27,6 +30,36 @@ constexpr char IDENTITY_PATH[] = "/api/v1/server-identity";
 constexpr char HISTORY_DIR[] = "/.crosspoint/bookorbit";
 constexpr uint32_t NETWORK_ATTEMPT_TIMEOUT_MS = 7500;
 constexpr uint32_t JOIN_TIMEOUT_MS = 2 * NETWORK_ATTEMPT_TIMEOUT_MS;
+
+// Kept after the answer, so the same position is offered only once.
+struct PositionOffer {
+  uint32_t position = 0;
+  float fraction = 0;
+  uint32_t pending = 0;
+};
+
+uint32_t fingerprint(const Position& position) {
+  uint32_t fraction;
+  std::memcpy(&fraction, &position.fraction, sizeof(fraction));
+  return readingstats::checksum(reinterpret_cast<const uint8_t*>(position.anchor.data()), position.anchor.size()) ^
+         fraction;
+}
+
+std::string offerPath(const Epub& book) { return book.getCachePath() + "/bookorbit-offer.bin"; }
+
+bool readOffer(const Epub& book, PositionOffer& offer) {
+  const auto path = offerPath(book);
+  HalFile file;
+  return Storage.exists(path.c_str()) && Storage.openFileForRead("ORBIT", path, file) &&
+         file.read(reinterpret_cast<uint8_t*>(&offer), sizeof(offer)) == static_cast<int>(sizeof(offer)) &&
+         offer.fraction >= 0 && offer.fraction <= 1;
+}
+
+bool writeOffer(const Epub& book, const PositionOffer& offer) {
+  HalFile file;
+  return Storage.openFileForWrite("ORBIT", offerPath(book), file) &&
+         file.write(reinterpret_cast<const uint8_t*>(&offer), sizeof(offer)) == sizeof(offer) && file.close();
+}
 
 bool hasWifiAddress() { return WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(0, 0, 0, 0); }
 
@@ -237,6 +270,23 @@ void writeBaseline(const std::string& document, const ServerIdentity& identity, 
   Storage.mkdir(HISTORY_DIR);
   const std::string path = std::string(HISTORY_DIR) + "/" + document + ".json";
   PersistableStoreBase::writeDocToFile(path.c_str(), doc, true);
+}
+
+bool savePositionOffer(const Epub& book, const Position& remote) {
+  const PositionOffer offer{fingerprint(remote), remote.fraction, 1};
+  PositionOffer previous;
+  if (readOffer(book, previous) && previous.position == offer.position) return false;
+  return writeOffer(book, offer);
+}
+
+std::optional<float> takePositionOffer(const Epub& book) {
+  PositionOffer offer;
+  if (!readOffer(book, offer) || !offer.pending) return std::nullopt;
+  offer.pending = 0;
+  Baseline baseline;
+  if (!writeOffer(book, offer) || readBaseline(KOReaderDocumentId::calculate(book.getPath()), baseline))
+    return std::nullopt;
+  return offer.fraction;
 }
 
 KOReaderSyncClient::Error uploadAndConfirm(const KOReaderProgress& progress, const KOReaderEndpoint& endpoint,

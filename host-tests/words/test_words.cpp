@@ -210,6 +210,17 @@ int main() {
   CHECK(sentenceEnd("door.\""));
   CHECK(sentenceEnd("fin！"));
   CHECK(!sentenceEnd("hello"));
+  CHECK(!sentenceEnd("(Mr."));
+  CHECK(!sentenceEnd("“J."));
+  CHECK(sentenceEnd("B.C."));
+  CHECK(sentenceEnd("left.”"));
+  CHECK(!sentenceEnd("Go!”"));
+  CHECK(sentenceEnd("I."));
+  CHECK(sentenceEnd("farm."));
+  CHECK(lastSentence("He left. Then Mr. Hall ") == 9);
+  CHECK(lastSentence("He left\nThen ") == 8);
+  CHECK(lastSentence("He left. ") == 9);
+  CHECK(lastSentence("no end") == 0);
   for (int i = 0; i < 1000; ++i) {
     fixture(incoming, ctx);
     std::snprintf(incoming.headword, sizeof(incoming.headword), "word-%d", i);

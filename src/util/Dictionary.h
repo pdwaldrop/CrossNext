@@ -68,7 +68,7 @@ class Dictionary {
   bool buildIndex(void (*yieldFn)(void*) = nullptr, void* ctx = nullptr, IndexResult* outResult = nullptr);
 
   // Clean the word, look it up, and on a miss retry dictionary-authored
-  // synonyms then mini stem variants (-'s/-s/-es/-ies/-ed/-ing). On a hit fills
+  // synonyms and mini stem variants (-'s/-s/-es/-ies/-ed/-ing). On a hit fills
   // all same-headword entries (together capped at MAX_DEFINITION_BYTES) and the headword as
   // stored in the index. Returns true on a hit. *outResult (if provided)
   // reports the precise outcome so the UI can distinguish a genuine miss from a
@@ -156,11 +156,16 @@ class Dictionary {
 
   // Bisect the .syn/.sidx synonym index for target; on a hit follow its ordinal
   // through locateByOrdinal(). Returns not-found when no .syn exists.
-  // With basesOnly, ignores headwords that target is not a form of.
+  // With basesOnly, finds the likeliest headword that target is a form of.
   DictLocation locateSynonym(LookupSession& session, const char* target, std::string* matchedHeadwordOut,
                              bool basesOnly = false);
-  bool isBaseForm(const char* headword, const char* word) const;
-  std::string findBaseForm(LookupSession& session, const char* word);
+  // Lowest for the likeliest base, negative for a word that is none.
+  int baseRank(const char* headword, const char* word) const;
+  std::string findBaseForm(LookupSession& session, const char* word, bool names);
+  // Whether an entry after the one just located has exactly these capitals.
+  bool hasSpelling(LookupSession& session, const char* headword, const char* word);
+  bool lookupSpelling(const char* word, std::string& definitionOut, std::string& matchedHeadwordOut,
+                      LookupResult* outResult, void (*onIndexing)(void*), void* context);
 
   // One streaming pass over sourcePath writing a sampled-offset sidecar. Each
   // source entry is a NUL-terminated word followed by suffixBytes fixed bytes

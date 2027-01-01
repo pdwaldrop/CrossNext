@@ -25,6 +25,8 @@ namespace {
 
 constexpr int64_t T0 = 1798000000;
 constexpr char CHECKPOINT[] = "/.crosspoint/bookorbit-stats.bin";
+constexpr char MISSING[] = "/.crosspoint/bookorbit-missing.bin";
+constexpr int64_t HALF_DAY = 12 * 3600;
 const std::string A(32, 'a'), B(32, 'b');
 
 struct Server {
@@ -37,9 +39,13 @@ struct Server {
   bool dropResponse = false;
   std::string override;
 
-  int post(const std::string& body, std::string& response) {
+  int checks = 0;
+
+  int post(const char* path, const std::string& body, std::string& response) {
     if (failAfter == 0) return -1;
     if (failAfter > 0) --failAfter;
+    if (std::string(path) == "/plugin/match-check") return match(body, response);
+    CHECK(std::string(path) == "/plugin/page-stats");
     bodies.push_back(body);
     if (status != 200) return status;
     if (!override.empty()) {
@@ -73,13 +79,34 @@ struct Server {
     serializeJson(out, response);
     return dropResponse ? -1 : 200;
   }
+
+  int match(const std::string& body, std::string& response) {
+    ++checks;
+    if (status != 200) return status;
+    JsonDocument in, out;
+    CHECK(!deserializeJson(in, body));
+    CHECK(in["deviceId"] == "crossnext-a1b2c3" && in["deviceModel"].is<const char*>());
+    const auto hashes = in["hashes"].as<JsonArrayConst>();
+    CHECK(hashes.size() >= 1 && hashes.size() <= 500);
+    const auto matches = out["matches"].to<JsonArray>();
+    for (const std::string hash : hashes) {
+      CHECK(hash.size() == 32);
+      if (!missing.count(hash)) matches.add<JsonObject>()["hash"] = hash;
+    }
+    serializeJson(out, response);
+    return 200;
+  }
 };
 
-UploadResult upload(Server& server, uint64_t account = 1, const std::function<bool()>& cancelled = {}) {
+UploadResult upload(Server& server, uint64_t account = 1, const std::function<bool()>& cancelled = {}, int64_t now = T0,
+                    bool checkMissing = false) {
   readingstats::Repository journal;
   return bookorbit::uploadSessions(
       journal, {account, "crossnext-a1b2c3", "2.1.0"},
-      [&](const std::string& body, std::string& response) { return server.post(body, response); }, cancelled);
+      [&](const char* path, const std::string& body, std::string& response) {
+        return server.post(path, body, response);
+      },
+      cancelled, now, checkMissing);
 }
 
 void read(const std::string& hash, int64_t at, uint32_t seconds, uint16_t from, uint16_t to) {
@@ -197,6 +224,80 @@ void booksAddedLaterCanBeResent() {
   CHECK(upload(server) == UploadResult::Done && server.seconds == 700);
 }
 
+void booksAddedLaterGetTheirHistory() {
+  reset();
+  Server server;
+  server.missing = {B};
+  read(A, T0, 600, 0, 500);
+  for (int i = 0; i < 90; ++i) read(B, T0 + 1000 + i * 100, 10, i, i + 1);
+  CHECK(upload(server) == UploadResult::Done && server.seconds == 600 && server.checks == 1);
+  CHECK(upload(server, 1, {}, T0 + 60) == UploadResult::Done && server.checks == 1);
+  CHECK(upload(server, 1, {}, T0 + HALF_DAY) == UploadResult::Done && server.checks == 2);
+  server.missing.clear();
+  CHECK(upload(server, 1, {}, T0 + HALF_DAY + 60) == UploadResult::Done && server.seconds == 600);
+  const auto sent = server.bodies.size();
+  CHECK(upload(server, 1, {}, T0 + 2 * HALF_DAY) == UploadResult::Done && server.seconds == 1500);
+  for (auto n = sent; n < server.bodies.size(); ++n) CHECK(server.bodies[n].find(A) == std::string::npos);
+  CHECK(upload(server, 1, {}, T0 + 9 * HALF_DAY, true) == UploadResult::Done);
+  CHECK(server.checks == 3 && server.bodies.size() == sent + 3);
+}
+
+void newReadingOfAnAddedBookBringsTheRest() {
+  reset();
+  Server server;
+  server.missing = {B};
+  read(B, T0, 100, 0, 500);
+  CHECK(upload(server) == UploadResult::Done && server.seconds == 0);
+  server.missing.clear();
+  read(B, T0 + 1000, 50, 500, 600);
+  CHECK(upload(server, 1, {}, T0 + 60) == UploadResult::Done && server.seconds == 150);
+}
+
+void interruptedCatchUpResumes() {
+  reset();
+  Server server;
+  server.missing = {B};
+  for (int i = 0; i < 90; ++i) read(B, T0 + i * 100, 10, i, i + 1);
+  CHECK(upload(server) == UploadResult::Done && server.seconds == 0);
+  server.missing.clear();
+  server.failAfter = 2;
+  CHECK(upload(server, 1, {}, T0, true) == UploadResult::Failed && server.seconds == 400);
+  server.failAfter = -1;
+  CHECK(upload(server, 1, {}, T0, true) == UploadResult::Done && server.seconds == 900);
+}
+
+void olderCardsOnlyListBooksStillMissing() {
+  reset();
+  Server server;
+  server.missing = {B};
+  read(A, T0, 600, 0, 500);
+  read(B, T0 + 1000, 100, 0, 500);
+  CHECK(upload(server) == UploadResult::Done);
+  testStorage.files.erase(MISSING);
+  const auto sent = server.bodies.size();
+  CHECK(upload(server) == UploadResult::Done && server.bodies.size() == sent);
+  server.missing.clear();
+  CHECK(upload(server, 1, {}, T0, true) == UploadResult::Done && server.seconds == 700);
+  CHECK(server.bodies.size() == sent + 1 && server.bodies.back().find(A) == std::string::npos);
+}
+
+void failedFirstCheckDoesNotHoldBackReading() {
+  reset();
+  Server server;
+  read(A, T0, 600, 0, 500);
+  CHECK(upload(server) == UploadResult::Done);
+  testStorage.files.erase(MISSING);
+  read(A, T0 + 1000, 60, 500, 600);
+  readingstats::Repository journal;
+  const auto result = bookorbit::uploadSessions(
+      journal, {1, "crossnext-a1b2c3", "2.1.0"},
+      [&](const char* path, const std::string& body, std::string& response) {
+        return std::string(path) == "/plugin/match-check" ? 400 : server.post(path, body, response);
+      },
+      {}, T0);
+  CHECK(result == UploadResult::Done && server.seconds == 660);
+}
+
 void survivesAJournalReset() {
   reset();
   Server server;
@@ -247,8 +348,13 @@ int main(int argc, char**) {
   refusedOrForeignAnswersKeepSessions();
   anotherAccountGetsTheWholeHistory();
   booksAddedLaterCanBeResent();
+  booksAddedLaterGetTheirHistory();
+  newReadingOfAnAddedBookBringsTheRest();
+  interruptedCatchUpResumes();
+  olderCardsOnlyListBooksStillMissing();
+  failedFirstCheckDoesNotHoldBackReading();
   survivesAJournalReset();
   damagedCheckpointOnlyResends();
   cancellationKeepsSessions();
-  std::puts("bookorbit-stats: 11 checks passed");
+  std::puts("bookorbit-stats: 16 checks passed");
 }

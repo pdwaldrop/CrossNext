@@ -93,6 +93,7 @@ class Activity {
   virtual bool handleForcedRefresh() { return false; }
   virtual bool isHomeActivity() const { return false; }
   virtual bool handleHomeGesture() { return false; }
+  virtual bool claimsTopEdge() const { return false; }
   virtual ScreenshotInfo getScreenshotInfo() const { return {}; }
 
   // ---- The play-surface reveal gate. See lib/GfxRenderer/RevealedInteractions.h.

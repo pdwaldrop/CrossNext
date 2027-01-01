@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <climits>
 #include <cstdio>
 #include <cstring>
 
@@ -522,6 +523,7 @@ DictLocation Dictionary::locateByOrdinal(LookupSession& session, uint32_t ordina
 DictLocation Dictionary::locateSynonym(LookupSession& session, const char* target, std::string* matchedHeadwordOut,
                                        const bool basesOnly) {
   DictLocation result;
+  int best = INT_MAX;
   if (!openSynonyms(session)) {
     result.readError = session.synFailed;  // false when there is simply no .syn
     return result;
@@ -544,9 +546,15 @@ DictLocation Dictionary::locateSynonym(LookupSession& session, const char* targe
   while (scan.readEntry(wordBuf, sizeof(wordBuf), ordBytes, sizeof(ordBytes))) {
     const int cmp = StringUtils::asciiCaseCmp(wordBuf, target);
     if (cmp == 0) {
-      const auto location = locateByOrdinal(session, readBe32(ordBytes), matchedHeadwordOut);
-      if (basesOnly && location.found && !isBaseForm(wordBuf, target)) continue;
-      return location;
+      if (!basesOnly) return locateByOrdinal(session, readBe32(ordBytes), matchedHeadwordOut);
+      const auto location = locateByOrdinal(session, readBe32(ordBytes), nullptr);
+      const int rank = location.found ? baseRank(wordBuf, target) : 0;
+      if (rank < 0 || rank >= best) continue;
+      best = rank;
+      result = location;
+      if (matchedHeadwordOut) *matchedHeadwordOut = wordBuf;
+      if (rank == 0) return result;
+      continue;
     }
     if (cmp > 0) break;
   }
@@ -737,20 +745,35 @@ std::string Dictionary::cleanWord(const char* word) {
 }
 
 // English synonyms include alternative spellings, such as "bettor" for "better".
-bool Dictionary::isBaseForm(const char* headword, const char* word) const {
-  if (StringUtils::asciiCaseCmp(headword, word) == 0) return false;
-  if (!englishSource) return true;
+int Dictionary::baseRank(const char* headword, const char* word) const {
+  if (StringUtils::asciiCaseCmp(headword, word) == 0) return -1;
+  if (!englishSource) return 0;
   std::vector<std::string> bases;
   stemVariants(word, bases);
-  return std::any_of(bases.begin(), bases.end(),
-                     [&](const std::string& base) { return StringUtils::asciiCaseCmp(base.c_str(), headword) == 0; });
+  const auto base = std::find_if(bases.begin(), bases.end(), [&](const std::string& candidate) {
+    return StringUtils::asciiCaseCmp(candidate.c_str(), headword) == 0;
+  });
+  return base == bases.end() ? -1 : int(base - bases.begin());
 }
 
-std::string Dictionary::findBaseForm(LookupSession& session, const char* word) {
+bool Dictionary::hasSpelling(LookupSession& session, const char* headword, const char* word) {
+  const auto position = session.idx.position();
+  bool found = std::strcmp(headword, word) == 0;
+  while (!found && readWordInto(session.idx, wordBuf, sizeof(wordBuf)) >= 0 &&
+         StringUtils::asciiCaseCmp(wordBuf, word) == 0) {
+    found = std::strcmp(wordBuf, word) == 0;
+    uint8_t suffix[8];
+    if (session.idx.read(suffix, sizeof(suffix)) != sizeof(suffix)) break;
+  }
+  return session.idx.seekSet(position) && found;
+}
+
+std::string Dictionary::findBaseForm(LookupSession& session, const char* word, const bool names) {
   std::string found;
   const char* lemma = englishSource ? englishinflections::lemma(word) : nullptr;
   if (lemma && locate(session, lemma, nullptr).found) return lemma;
   if (!hasSyn || !locateSynonym(session, word, &found, true).found) return {};
+  if (englishSource && !names) found = cleanWord(found.c_str());
   return found;
 }
 
@@ -761,35 +784,54 @@ void Dictionary::stemVariants(const std::string& word, std::vector<std::string>&
   const auto add = [&out](std::string v) {
     if (std::find(out.begin(), out.end(), v) == out.end()) out.push_back(std::move(v));
   };
-  // endsWith requires a non-empty remainder so variants never come out empty.
+  // What is left of a word needs two letters: "king" is no form of "k".
   const auto endsWith = [&word, n](const char* suffix) {
     const size_t len = strlen(suffix);
-    return n > len && word.compare(n - len, len, suffix) == 0;
+    return n > len + (suffix[0] >= 'a' && suffix[0] <= 'z') && word.compare(n - len, len, suffix) == 0;
   };
 
   if (endsWith("'s")) add(word.substr(0, n - 2));
   if (endsWith("\xE2\x80\x99s")) add(word.substr(0, n - 4));  // U+2019 apostrophe
   if (endsWith("ies")) add(word.substr(0, n - 3) + "y");      // stories -> story
+  if (endsWith("ied")) add(word.substr(0, n - 3) + "y");      // carried -> carry
+  const bool hissing = endsWith("sses") || endsWith("shes") || endsWith("ches") || endsWith("xes") || endsWith("zes") ||
+                       (n > 5 && endsWith("oes"));
+  if (endsWith("s") && !hissing) add(word.substr(0, n - 1));  // dogs -> dog
   if (endsWith("ves")) {
-    add(word.substr(0, n - 3) + "f");   // wolves -> wolf
-    add(word.substr(0, n - 3) + "fe");  // knives -> knife
+    add(word.substr(0, n - 3) + "f");   // scarves -> scarf
+    add(word.substr(0, n - 3) + "fe");  // penknives -> penknife
   }
   if (endsWith("es")) add(word.substr(0, n - 2));  // boxes -> box
-  if (endsWith("s")) add(word.substr(0, n - 1));   // dogs -> dog
-  if (endsWith("ed")) {
-    add(word.substr(0, n - 2));                                            // walked -> walk
-    add(word.substr(0, n - 1));                                            // loved -> love
-    if (n >= 4 && word[n - 3] == word[n - 4]) add(word.substr(0, n - 3));  // stopped -> stop
-  }
-  if (endsWith("ing")) {
-    add(word.substr(0, n - 3));                                            // walking -> walk
-    add(word.substr(0, n - 3) + "e");                                      // making -> make
-    if (n >= 5 && word[n - 4] == word[n - 5]) add(word.substr(0, n - 4));  // running -> run
+  if (hissing) add(word.substr(0, n - 1));         // axes -> axe
+  for (const char* ending : {"ed", "ing"}) {
+    const size_t stem = n - strlen(ending);
+    if (!endsWith(ending)) continue;
+    const bool doubled = stem >= 2 && word[stem - 1] == word[stem - 2];
+    const bool keeps = doubled && strchr("flsz", word[stem - 1]);
+    if (doubled && !keeps) add(word.substr(0, stem - 1));  // stopped -> stop
+    if (!keeps) add(word.substr(0, stem) + "e");           // loved -> love
+    add(word.substr(0, stem));                             // walked -> walk
+    if (keeps) add(word.substr(0, stem - 1));              // travelled -> travel
   }
 }
 
 bool Dictionary::lookup(const char* word, std::string& definitionOut, std::string& matchedHeadwordOut,
                         LookupResult* outResult, void (*onIndexing)(void*), void* context) {
+  if (word && std::strstr(word, "\xE2\x80\x99")) {
+    std::string plain = word;
+    for (size_t at; (at = plain.find("\xE2\x80\x99")) != std::string::npos;) plain.replace(at, 3, "'");
+    LookupResult result;
+    const bool found = lookupSpelling(plain.c_str(), definitionOut, matchedHeadwordOut, &result, onIndexing, context);
+    if (found || result != LookupResult::NotFound) {
+      if (outResult) *outResult = result;
+      return found;
+    }
+  }
+  return lookupSpelling(word, definitionOut, matchedHeadwordOut, outResult, onIndexing, context);
+}
+
+bool Dictionary::lookupSpelling(const char* word, std::string& definitionOut, std::string& matchedHeadwordOut,
+                                LookupResult* outResult, void (*onIndexing)(void*), void* context) {
   definitionOut.clear();
   matchedHeadwordOut.clear();
   base.clear();
@@ -819,8 +861,41 @@ bool Dictionary::lookup(const char* word, std::string& definitionOut, std::strin
     searchFailed = location.readError;
     std::string synonym;
 
-    // Dictionary-authored synonyms (alternate spellings, irregular forms) take
-    // precedence over the English-only stemmer, and are language-agnostic.
+    // "took" means "take" even where a surname "Took" has an entry.
+    const auto span = wordedges::trim(word);
+    const bool name = word[span.first] != cleaned[0];
+    const bool otherCapitals =
+        englishSource && location.found && !name && !hasSpelling(session, matchedHeadwordOut.c_str(), cleaned.c_str());
+    if (!location.readError && (!location.found || otherCapitals)) {
+      const auto position = session.idx.position();
+      std::vector<std::string> bases{findBaseForm(session, cleaned.c_str(), name)};
+      if (englishSource) {
+        std::vector<std::string> variants;
+        stemVariants(cleaned, variants);
+        bases.insert(bases.end(), variants.begin(), variants.end());
+      }
+      DictLocation found;
+      std::string headword;
+      for (const auto& candidate : bases) {
+        if (candidate.empty()) continue;
+        found = locate(session, candidate.c_str(), &headword);
+        searchFailed = searchFailed || found.readError;
+        if (!found.found) continue;
+        if (!englishSource || name || hasSpelling(session, headword.c_str(), candidate.c_str())) {
+          synonym = candidate;
+          break;
+        }
+        found.found = false;
+      }
+      if (found.found) {
+        location = found;
+        matchedHeadwordOut = std::move(headword);
+      } else if (location.found && !session.idx.seekSet(position)) {
+        setResult(LookupResult::ReadError);
+        return false;
+      }
+    }
+
     if (!location.found && hasSyn) {
       location = locateSynonym(session, cleaned.c_str(), &synonym);
       searchFailed = searchFailed || location.readError;
@@ -829,12 +904,6 @@ bool Dictionary::lookup(const char* word, std::string& definitionOut, std::strin
       searchFailed = searchFailed || location.readError;
     }
 
-    if (!location.found && englishSource) {
-      if (const char* lemma = englishinflections::lemma(cleaned.c_str())) {
-        location = locate(session, lemma, &matchedHeadwordOut);
-        searchFailed = searchFailed || location.readError;
-      }
-    }
     if (!location.found) {
       std::vector<std::string> variants;
       stemVariants(cleaned, variants);
@@ -845,7 +914,6 @@ bool Dictionary::lookup(const char* word, std::string& definitionOut, std::strin
       }
     }
     if (location.found) {
-      const auto span = wordedges::trim(word);
       std::string preferred(word + span.first, span.end - span.first);
       if (StringUtils::asciiCaseCmp(preferred.c_str(), matchedHeadwordOut.c_str()) != 0)
         preferred = synonym.empty() ? cleanWord(matchedHeadwordOut.c_str()) : synonym;
@@ -862,7 +930,7 @@ bool Dictionary::lookup(const char* word, std::string& definitionOut, std::strin
         matchedHeadwordOut = std::move(preferred);
       }
       if (StringUtils::asciiCaseCmp(matchedHeadwordOut.c_str(), cleaned.c_str()) == 0)
-        base = findBaseForm(session, cleaned.c_str());
+        base = findBaseForm(session, cleaned.c_str(), name);
       setResult(LookupResult::Found);
       return true;
     }

@@ -32,6 +32,7 @@ class Connection {
   const KOReaderEndpoint endpoint;
   std::unique_ptr<freeink::SecureHttpClient> http;
   HalMemory::PsramBuffer buffer;
+  bool unreachable = false;
   int send(const char* method, const std::string& path, const std::string& body,
            const std::function<bool(const uint8_t*, size_t)>& receive, const std::function<bool()>& cancelled);
 };

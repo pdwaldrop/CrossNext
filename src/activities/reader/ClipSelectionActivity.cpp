@@ -422,11 +422,20 @@ void ClipSelectionActivity::confirmSelection(const ClippingResult::Action action
   const int last = std::max(rangeStart, selected);
   if (action == ClippingResult::Action::Clip && selectionActionCount() == 2) return;
   int before = first, after = last;
+  const auto joined = [this](const int index) {
+    return index > 0 && index < static_cast<int>(wordCount) && !words[index].paragraphStart &&
+           words[index].startOffset != UINT32_MAX && words[index].startOffset == words[index - 1].endOffset;
+  };
+  // "Mr", "." and a closing quote can be separate pieces.
+  const auto sentenceEnd = [&](int index) {
+    if (joined(index + 1)) return false;
+    std::string text = words[index].text;
+    for (; text.size() < 16 && joined(index); --index) text.insert(0, words[index - 1].text);
+    return vocabulary::sentenceEnd(text);
+  };
   if ((action == ClippingResult::Action::Lookup || action == ClippingResult::Action::Translate)) {
-    while (before > 0 && !words[before].paragraphStart && !vocabulary::sentenceEnd(words[before - 1].text)) --before;
-    while (after + 1 < static_cast<int>(wordCount) && !words[after + 1].paragraphStart &&
-           !vocabulary::sentenceEnd(words[after].text))
-      ++after;
+    while (before > 0 && !words[before].paragraphStart && !sentenceEnd(before - 1)) --before;
+    while (after + 1 < static_cast<int>(wordCount) && !words[after + 1].paragraphStart && !sentenceEnd(after)) ++after;
   }
   ClippingResult result;
   result.action = action;
@@ -457,8 +466,9 @@ void ClipSelectionActivity::confirmSelection(const ClippingResult::Action action
     const auto span = wordedges::trim(result.text.c_str());
     result.text.resize(span.end);
     result.text.erase(0, span.first);
+    if (before == 0 && !words[before].paragraphStart) result.cutSentenceOffset = words[before].startOffset;
     result.sentenceFragment = (before == 0 && !words[before].paragraphStart) ||
-                              (after + 1 == static_cast<int>(wordCount) && !vocabulary::sentenceEnd(words[after].text));
+                              (after + 1 == static_cast<int>(wordCount) && !sentenceEnd(after));
     if (!buildSelectedText(before, after, result.sentence, true)) {
       result.sentence = result.text;
       result.sentenceFragment = true;
@@ -608,7 +618,9 @@ void ClipSelectionActivity::loop() {
           continue;
         selected = index;
         rangeStart = endpoint == 0 ? last : first;
-        dragOffsetX = words[index].x + words[index].width / 2 - touchX;
+        const bool left = (endpoint == 0) != words[index].isRtl;
+        const int inset = std::min(words[index].width / 2, lineHeight / 4);
+        dragOffsetX = words[index].x + (left ? inset : words[index].width - inset) - touchX;
         dragOffsetY = words[index].y + textOffset() + words[index].height / 2 - touchY;
         touchDragSelecting = true;
         touchDragHasMoved = false;

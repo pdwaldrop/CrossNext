@@ -219,6 +219,35 @@ void baseCapitalsTests() {
   CHECK(value == "stroll<hr/>kinase<hr/>surname");
   CHECK(dictionary.lookup("seen", value, headword) && headword == "see" && value == "look<hr/>acronym");
 }
+void likeliestEntryTests() {
+  testStorage = TestStorage{};
+  testStorage.directories.insert("/.crosspoint");
+  const std::string ifo = "sametypesequence=m\nlang_from=en\n";
+  testStorage.files["/test.ifo"] = {ifo.begin(), ifo.end()};
+  auto& index = testStorage.files["/test.idx"];
+  auto& data = testStorage.files["/test.dict"];
+  for (const std::string word : {"Carrie", "carry", "I'm", "King", "storey", "story", "take", "Took"}) {
+    index.insert(index.end(), word.c_str(), word.c_str() + word.size() + 1);
+    be32(index, uint32_t(data.size()));
+    be32(index, uint32_t(word.size()));
+    data.insert(data.end(), word.begin(), word.end());
+  }
+  auto& syn = testStorage.files["/test.syn"];
+  for (const auto& [alias, entry] : {std::pair<std::string, uint32_t>{"carries", 0}, {"stories", 4}, {"stories", 5}}) {
+    syn.insert(syn.end(), alias.c_str(), alias.c_str() + alias.size() + 1);
+    be32(syn, entry);
+  }
+  Dictionary dictionary;
+  CHECK(dictionary.open("test") && dictionary.buildIndex());
+  std::string meaning, headword;
+  for (const auto& [word, entry] : {std::pair{"took", "take"},
+                                    {"Took", "Took"},
+                                    {"carries", "carry"},
+                                    {"stories", "story"},
+                                    {"I’m", "I'm"},
+                                    {"king", "King"}})
+    CHECK(dictionary.lookup(word, meaning, headword) && headword == entry && meaning == entry);
+}
 void irregularAndSpacingTests() {
   testStorage = TestStorage{};
   testStorage.directories.insert("/.crosspoint");
@@ -286,6 +315,7 @@ void irregularAndSpacingTests() {
 
 int main() {
   irregularAndSpacingTests();
+  likeliestEntryTests();
   baseCapitalsTests();
   htmlTests();
   wordBoundaries();

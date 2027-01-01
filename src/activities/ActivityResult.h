@@ -48,6 +48,7 @@ struct ClippingResult {
   std::string text;
   std::string sentence;
   bool sentenceFragment = false;
+  uint32_t cutSentenceOffset = UINT32_MAX;
   uint16_t startPageOffset = 0;
   uint16_t endPageOffset = 0;
   uint16_t startWordIndex = 0;

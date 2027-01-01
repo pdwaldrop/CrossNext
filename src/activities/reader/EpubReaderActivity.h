@@ -43,6 +43,7 @@ class EpubReaderActivity final : public ReaderActivity {
   bool bookOrbitPendingStored = false;
   bool bookOrbitPendingRetry = false;
   bool bookOrbitApplyingRemote = false;
+  bool bookOrbitOfferUnread = true;
   bool bookOrbitLayoutReposition = false;
   bool isNewBookOrbitPosition(int spine, int page) const;
   void noteBookOrbitPositionSaved(bool localChange);
@@ -265,7 +266,7 @@ class EpubReaderActivity final : public ReaderActivity {
   void activateMoreRow(int row);
   void openFootnoteSelect(bool reopenMenuOnCancel);
   void openDictionaryWordSelect();
-  std::string textBefore(int page, uint32_t offset);
+  std::string textBefore(int page, uint32_t offset, size_t bytes, std::string text = {});
   void startClipSelection(int initialX = -1, int initialY = -1,
                           ClipSelectionActivity::Mode mode = ClipSelectionActivity::Mode::Clip);
   int clippingAtPoint(const Page& page, int x, int y) const;
@@ -273,6 +274,7 @@ class EpubReaderActivity final : public ReaderActivity {
   void applyProgressChange(const ProgressChangeResult& progress);
   void applyProgressChangeLocked(const ProgressChangeResult& progress);
   bool launchKOReaderSync(bool bookOrbit = false);
+  bool offerBookOrbitPosition();
   unsigned long confirmLongPressThreshold() const;
   void toggleAutoPageTurn(uint8_t selectedPageTurnOption);
   void loadCachedBookmarks();

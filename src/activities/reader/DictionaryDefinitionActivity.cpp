@@ -651,7 +651,7 @@ void DictionaryDefinitionActivity::lookUpOnline(const bool explain) {
   bool ok = false, noArticle = false;
   if (wifi.connect(cancelled, {})) {
     WifiPowerSaveGuard awake;
-    const auto send = onlinelookup::httpTransport(cancelled);
+    const auto send = onlinelookup::httpTransport(cancelled, explain ? 20000 : 8000);
     const auto& settings = onlinelookup::Settings::get();
     auto status = Status::Failed;
     std::string nearby;

@@ -43,6 +43,7 @@ Status wikipedia(const Transport& send, const Passage& passage, const char* lang
 Status explain(const Transport& send, const Passage& passage, const char* language, const std::string& key,
                const std::string& model, Answer& answer);
 
-Transport httpTransport(const std::function<bool()>& cancelled);
+// A keyed request that outlasts its limit leaves the rest of the lookup's time to the others.
+Transport httpTransport(const std::function<bool()>& cancelled, uint32_t keyedLimitMs);
 
 }  // namespace onlinelookup
