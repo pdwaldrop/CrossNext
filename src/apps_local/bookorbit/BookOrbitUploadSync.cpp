@@ -23,16 +23,17 @@ std::unique_ptr<readingstats::Repository> openJournal() {
 
 }  // namespace
 
-UploadResult syncReadingStats(const Store& account, Connection& connection, const std::function<bool()>& cancelled) {
+UploadResult syncReadingStats(const Store& account, Connection& connection, const std::function<bool()>& cancelled,
+                              const bool checkMissing) {
   if (!account.syncStats || !account.configured()) return UploadResult::Done;
   const auto journal = openJournal();
   if (!journal) return UploadResult::Failed;
   return uploadSessions(
       *journal, connection.target,
-      [&](const std::string& body, std::string& response) {
-        return connection.post("/plugin/page-stats", body, response, cancelled);
+      [&](const char* path, const std::string& body, std::string& response) {
+        return connection.post(path, body, response, cancelled);
       },
-      cancelled);
+      cancelled, trustedtime::trustedNow(), checkMissing);
 }
 
 UploadResult pullReadingStats(const Store& account, Connection& connection, const std::function<bool()>& cancelled) {

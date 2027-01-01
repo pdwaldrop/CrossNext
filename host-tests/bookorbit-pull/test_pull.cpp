@@ -121,12 +121,13 @@ UploadResult pull(Server& server, const std::function<bool()>& cancelled = {}) {
 
 void upload() {
   Repository journal;
-  CHECK(bookorbit::uploadSessions(journal, target,
-                                  [](const std::string&, std::string& response) {
-                                    response = R"({"results":[{"hash":"x"}]})";
-                                    return 200;
-                                  },
-                                  {}) == UploadResult::Done);
+  CHECK(bookorbit::uploadSessions(
+            journal, target,
+            [](const char*, const std::string&, std::string& response) {
+              response = R"({"results":[{"hash":"x"}]})";
+              return 200;
+            },
+            {}, 0) == UploadResult::Done);
 }
 
 void read(const std::string& hash, int64_t when, uint32_t seconds, uint16_t to = 500) {

@@ -316,7 +316,8 @@ void ReadingStatsSyncActivity::loop() {
       // BookOrbit serves its totals from a short cache, so they are read before anything new is sent.
       bookorbit::Connection connection(account);
       auto pulled = bookorbit::pullReadingStats(account, connection, cancelled);
-      if (pulled == bookorbit::UploadResult::Done) pulled = bookorbit::syncReadingStats(account, connection, cancelled);
+      if (pulled == bookorbit::UploadResult::Done)
+        pulled = bookorbit::syncReadingStats(account, connection, cancelled, true);
       RenderLock lock;
       result = pulled == bookorbit::UploadResult::Done          ? Result::Success
                : pulled == bookorbit::UploadResult::Cancelled   ? Result::Cancelled
