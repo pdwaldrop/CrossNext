@@ -253,7 +253,8 @@ void ActivityManager::loop() {
     // Guarded on present() so a board without a frontlight never opens a panel
     // for one. Pushed, so it returns to whatever was underneath -- including
     // mid-book.
-    if (Frontlight.present() && currentActivity->name != "FrontlightPanel" && mappedInput.wasLightPanelGesture()) {
+    if (Frontlight.present() && currentActivity->name != "FrontlightPanel" && !currentActivity->claimsTopEdge() &&
+        mappedInput.wasLightPanelGesture()) {
       haptic_feedback::touchAction();
       pushActivity(std::make_unique<FrontlightPanelActivity>(renderer, mappedInput));
       return;

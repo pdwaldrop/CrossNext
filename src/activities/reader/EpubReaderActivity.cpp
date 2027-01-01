@@ -459,14 +459,17 @@ void EpubReaderActivity::openDictionaryWordSelect() {
   startClipSelection(-1, -1, ClipSelectionActivity::Mode::Lookup);
 }
 
-std::string EpubReaderActivity::textBefore(const int page, const uint32_t offset) {
-  constexpr size_t MAX_BYTES = 1200;
-  std::string text;
-  for (int n = std::max(0, page - 1);
-       section && n < section->pageCount && (n < page || (n == page && offset != UINT32_MAX)); ++n) {
+std::string EpubReaderActivity::textBefore(const int page, const uint32_t offset, const size_t bytes,
+                                           std::string text) {
+  constexpr int MAX_PAGES = 10;
+  const size_t enough = text.size() + bytes;
+  bool startsParagraph = false;
+  std::vector<onlinelookup::NearbyWord> words;
+  for (int n = offset == UINT32_MAX ? page - 1 : page;
+       section && n >= 0 && n > page - MAX_PAGES && n < section->pageCount && text.size() < enough; --n) {
     const auto loaded = section->loadPage(n);
-    if (!loaded) continue;
-    std::vector<onlinelookup::NearbyWord> words;
+    if (!loaded) break;
+    words.clear();
     for (const auto& element : loaded->elements) {
       if (element->getTag() != TAG_PageLine) continue;
       const auto* block = static_cast<const PageLine&>(*element).getBlock();
@@ -478,9 +481,14 @@ std::string EpubReaderActivity::textBefore(const int page, const uint32_t offset
                            block->wordStartsParagraph(i)});
       }
     }
-    onlinelookup::appendWords(words, text);
+    if (words.empty()) continue;
+    if (!text.empty()) words.push_back({UINT32_MAX, UINT32_MAX, text.c_str(), false, startsParagraph});
+    std::string joined;
+    onlinelookup::appendWords(words, joined);
+    startsParagraph = words.front().startsParagraph;
+    text = std::move(joined);
   }
-  onlinelookup::keepTail(text, MAX_BYTES);
+  onlinelookup::keepTail(text, enough);
   return text;
 }
 
@@ -585,9 +593,16 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
       if (source) {
         const bool fits = vocabulary::copy(source->path, sizeof(source->path), epub->getPath().c_str()) &&
                           vocabulary::copy(source->book, sizeof(source->book), bookTitle.c_str()) &&
-                          vocabulary::copy(source->author, sizeof(source->author), author.c_str()) &&
-                          vocabulary::copy(source->chapter, sizeof(source->chapter), chapterTitle.c_str());
-        source->fragment = !vocabulary::copy(source->sentence, sizeof(source->sentence), clipping.sentence.c_str()) ||
+                          vocabulary::copy(source->author, sizeof(source->author), author.c_str());
+        vocabulary::copy(source->chapter, sizeof(source->chapter), chapterTitle.c_str());
+        std::string sentence;
+        if (clipping.cutSentenceOffset != UINT32_MAX) {
+          sentence = textBefore(pageNumber, clipping.cutSentenceOffset, sizeof(source->sentence), clipping.sentence);
+          const size_t before = sentence.size() - clipping.sentence.size();
+          sentence.erase(0, vocabulary::lastSentence(std::string_view(sentence).substr(0, before)));
+        }
+        if (sentence.empty() || sentence.size() >= sizeof(source->sentence)) sentence = clipping.sentence;
+        source->fragment = !vocabulary::copy(source->sentence, sizeof(source->sentence), sentence.c_str()) ||
                            clipping.sentenceFragment;
         source->spine = spineIndex;
         source->page = startPage;
@@ -617,7 +632,7 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
           {clampPercent(static_cast<int>(
                epub->calculateProgress(spineIndex, static_cast<float>(startPage + 1) / section->pageCount) * 100.0f)),
            [this, spineIndex, startPage, offset = clipping.startOffset] {
-             return currentSpineIndex == spineIndex ? textBefore(startPage, offset) : std::string();
+             return currentSpineIndex == spineIndex ? textBefore(startPage, offset, 4000) : std::string();
            }});
       startActivityForResult(std::move(lookup), [this](const ActivityResult&) { requestUpdate(); });
       return;

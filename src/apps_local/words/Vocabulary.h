@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 #include "../study/StudyScheduler.h"
 
@@ -71,7 +72,9 @@ void identify(Context&);
 // Bounded UTF-8 copies: false means it did not fit. A shortened definition or
 // visible-page context is labelled; identities and source paths must fit whole.
 bool copy(char* out, size_t capacity, const char* in);
-bool sentenceEnd(const char*);
+bool sentenceEnd(std::string_view);
+// Where the sentence that text breaks off in starts.
+size_t lastSentence(std::string_view text);
 void cloze(const char* sentence, const char* surface, char* out, size_t capacity);
 void reviewQuestion(const Context&, bool withGap, const char* fragmentLabel, char* out, size_t capacity);
 size_t encode(const Word&, uint8_t*, size_t);

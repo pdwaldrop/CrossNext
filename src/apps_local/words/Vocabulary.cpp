@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 
 namespace vocabulary {
 namespace {
@@ -289,12 +290,39 @@ bool undo(Records& db, Undo& t, Word& scratch) {
   t.valid = false;
   return true;
 }
-bool sentenceEnd(const char* s) {
-  size_t n = std::strlen(s);
-  while (n && (s[n - 1] == '"' || s[n - 1] == '\'' || s[n - 1] == ')' || s[n - 1] == ']')) --n;
-  if (n && (s[n - 1] == '.' || s[n - 1] == '!' || s[n - 1] == '?')) return true;
-  return n >= 3 &&
-         (!std::memcmp(s + n - 3, "。", 3) || !std::memcmp(s + n - 3, "！", 3) || !std::memcmp(s + n - 3, "？", 3));
+static bool abbreviation(const std::string_view s) {
+  size_t start = s.size();
+  while (start && lower(s[start - 1]) >= 'a' && lower(s[start - 1]) <= 'z') --start;
+  const auto word = s.substr(start);
+  // An initial, as in "J. Smith", unlike the end of "B.C."
+  if (word.size() == 1 && word[0] >= 'A' && word[0] <= 'Z') return word[0] != 'I' && (!start || s[start - 1] != '.');
+  constexpr std::string_view WORDS[] = {"Mr",  "Mrs", "Ms",  "Messrs", "Mme", "Mlle", "Dr", "Prof", "Rev",
+                                        "Hon", "St",  "Ste", "Capt",   "Col", "Gen",  "Lt", "Sgt",  "Maj",
+                                        "Esq", "viz", "vs",  "cf",     "e",   "g",    "Sr", "Sra",  "Hr"};
+  return std::find(std::begin(WORDS), std::end(WORDS), word) != std::end(WORDS);
+}
+bool sentenceEnd(std::string_view s) {
+  while (!s.empty() && std::strchr("\"')]", s.back())) s.remove_suffix(1);
+  if (s.empty()) return false;
+  // "Go!” he said" goes on, but "He left.” She" does not.
+  if (s.size() > 3 && s[s.size() - 4] == '.' && (s.substr(s.size() - 3) == "”" || s.substr(s.size() - 3) == "’"))
+    s.remove_suffix(3);
+  if (s.back() == '.') return !abbreviation(s.substr(0, s.size() - 1));
+  if (s.back() == '!' || s.back() == '?') return true;
+  const auto last = s.size() < 3 ? std::string_view{} : s.substr(s.size() - 3);
+  return last == "。" || last == "！" || last == "？";
+}
+size_t lastSentence(const std::string_view text) {
+  size_t end = text.size();
+  while (end && (text[end - 1] == ' ' || text[end - 1] == '\n')) --end;
+  for (size_t at = end; at;) {
+    const size_t space = text.find_last_of(" \n", at - 1);
+    const size_t start = space == std::string_view::npos ? 0 : space + 1;
+    if (sentenceEnd(text.substr(start, at - start))) return std::min(at + 1, text.size());
+    if (!start || text[space] == '\n') return start;
+    at = space;
+  }
+  return 0;
 }
 void cloze(const char* sentence, const char* surface, char* out, size_t cap) {
   if (!cap) return;

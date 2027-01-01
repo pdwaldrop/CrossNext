@@ -27,6 +27,7 @@ class ClipSelectionActivity final : public Activity {
   void render(RenderLock&&) override;
   bool isReaderActivity() const override { return true; }
   bool handleHomeGesture() override;
+  bool claimsTopEdge() const override { return rangeStart >= 0; }
 
  private:
   struct WordBox {

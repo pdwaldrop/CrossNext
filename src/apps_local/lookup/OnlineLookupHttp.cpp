@@ -10,15 +10,19 @@
 
 namespace onlinelookup {
 
-Transport httpTransport(const std::function<bool()>& cancelled) {
+Transport httpTransport(const std::function<bool()>& cancelled, const uint32_t keyedLimitMs) {
   const auto begun = millis();
-  bool stalled = false;
-  return [cancelled, begun, stalled](const char* method, const std::string& url, const Headers& headers,
-                                     const std::string& body, std::string& response) mutable {
+  bool keyedStalled = false, openStalled = false;
+  return [cancelled, keyedLimitMs, begun, keyedStalled, openStalled](const char* method, const std::string& url,
+                                                                     const Headers& headers, const std::string& body,
+                                                                     std::string& response) mutable {
     constexpr size_t MAX_RESPONSE = 32 * 1024;
     constexpr uint32_t MAX_LOOKUP_MS = 20000, MAX_CONNECT_MS = 5000, QUICK_FAILURE_MS = 3000;
+    const uint32_t limit = headers.empty() ? MAX_LOOKUP_MS : keyedLimitMs;
+    const auto asked = millis();
+    bool& stalled = headers.empty() ? openStalled : keyedStalled;
     if (stalled) return transportError(Status::Failed);
-    const auto stop = [&] { return cancelled() || millis() - begun >= MAX_LOOKUP_MS; };
+    const auto stop = [&] { return cancelled() || millis() - begun >= MAX_LOOKUP_MS || millis() - asked >= limit; };
     const auto heap = HalMemory::getDefaultHeap();
     if (heap.freeBytes < 45000 || heap.largestBlockBytes < 20000) {
       LOG_ERR("LOOKUP", "Insufficient heap");
@@ -32,7 +36,7 @@ Transport httpTransport(const std::function<bool()>& cancelled) {
         http.setInsecure();
       else
         http.setCACert(study::kBridgeCaRoots);
-      http.setTimeout(MAX_LOOKUP_MS);
+      http.setTimeout(limit);
       http.setConnectTimeout(MAX_CONNECT_MS);
       http.setUserAgent("CrossNext/" CROSSPOINT_VERSION " (https://github.com/manuelx900/CrossNext)");
       if (headers.empty()) http.setFollowRedirects(2);

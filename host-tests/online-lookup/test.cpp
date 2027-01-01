@@ -192,6 +192,14 @@ int main() {
   assert(lookUp({reply("BOOK")}, "androgyne") == Status::NotFound && urls.size() == 1);
   assert(lookUp({{transportError(Status::Cancelled), ""}}, "Sextus") == Status::Cancelled && urls.size() == 1);
 
+  assert(wiki({{200, R"({"type":"standard","title":"Château d'If","extract":"A fortress."})"}}, a, "Château d’If") ==
+         Status::Ok);
+  assert(urls[0].ends_with("/Ch%C3%A2teau%20d%27If"));
+
+  assert(ask({200, R"({"candidates":[{"content":{"parts":[{"text":"Dies."}]}}]})"}, a) == Status::Ok);
+  const size_t closing = sentBody.find("Selected text: kick the \\\"bucket\\\"\\n\\nFirst decide");
+  assert(closing != std::string::npos && sentBody.find("has read only 43% of it", closing) != std::string::npos);
+
   std::vector<NearbyWord> words{{9, 13, "tion", false, false},
                                 {0, 3, "One", false, true},
                                 {4, 9, "defini-", true, false},
