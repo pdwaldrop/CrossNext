@@ -126,23 +126,25 @@ class Session:
             time.sleep(0.05)
         return {"outcome": "nothing logged", "title": "", "text": "", "sentence": ""}
 
-    def select(self, first, last):
+    def select(self, first, last, settle=1):
         """Hold the first word, pull the right handle to the last one and choose Look up."""
         count = len(self.log.read_text().splitlines())
         since = self.reader.mark()
         _, x, y, width, height = self.words[first]
         self.reader.tap(x + width / 2, y + height / 2, 800)
         self.reader.wait("Entering activity: ClipSelection", since)
-        time.sleep(1)
+        time.sleep(settle)
         if first != last:
             _, to_x, to_y, to_width, to_height = self.words[last]
+            # A quick pull from the first line opens the quick settings instead.
             grip = min(x + width, 455) + 12, y + height + 21
             move = to_x + to_width / 2 - x - width / 2, to_y + to_height / 2 - y - height / 2
-            self.reader.drag(grip, (grip[0] + move[0] / 2, grip[1] + move[1] / 2), (grip[0] + move[0], grip[1] + move[1]))
+            self.reader.drag(grip, (grip[0] + move[0] / 2, grip[1] + move[1] / 2), (grip[0] + move[0], grip[1] + move[1]),
+                             step_ms=900 if y < 60 else 120)
             time.sleep(0.3)
         x, y = look_up_button(self.reader.shot())
         self.reader.tap(x, y)
-        return self.logged(count, 20)
+        return self.logged(count, 10)
 
     def ask(self, source):
         self.reader.tap(PANEL_BUTTONS[source], panel_bottom(self.reader.shot()) - 25)
@@ -155,7 +157,7 @@ class Session:
     def close_panel(self):
         shot = self.reader.shot()
         top = next(y for y in range(shot.height) if is_wide(shot, y))
-        self.page(lambda: self.reader.tap(432, top + 25))
+        return self.page(lambda: self.reader.tap(432, top + 25))
 
 
 def black_runs(line):
@@ -171,13 +173,15 @@ def black_runs(line):
 
 
 def look_up_button(shot):
-    """The second of the boxes that appear over a selection: wide edges that line up, one above the other."""
+    """The second of the boxes that appear over a selection: wide edges, one above the other, with a side between."""
+    pixels = shot.load()
     edges = [[run for run in black_runs(shot.crop((0, y, shot.width, y + 1)).tobytes()) if run[1] >= 70]
              for y in range(shot.height)]
     for top, above in enumerate(edges[:-36]):
-        for below in edges[top + 36 : top + 80]:
+        for bottom, below in enumerate(edges[top + 36 : top + 80], top + 36):
             boxes = [(max(a, b), min(a + c, b + d)) for a, c in above for b, d in below
-                     if min(a + c, b + d) - max(a, b) >= 70]
+                     if min(a + c, b + d) - max(a, b) >= 70
+                     and any(all(pixels[x, y] < 128 for y in range(top, bottom)) for x in (max(a, b), min(a + c, b + d) - 1))]
             if len(boxes) >= 2:
                 return sum(boxes[1]) / 2, top + 20
     shot.save("/tmp/no-look-up-button.png")

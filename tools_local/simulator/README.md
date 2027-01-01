@@ -10,6 +10,7 @@ Needs SDL2, OpenSSL and curl headers, Python with Pillow, and a folder that stan
 - `reader.py`: open a book, tap, drag, read the log and take 480x800 pictures from a script.
 - `replay.py`: repeat the lookups of a `/lookup-log.jsonl` and list what differs.
 - `bad_wifi.py`: one lookup on slow, broken and refused Wi-Fi, with the time each took.
+- `stress.py`: words and phrases picked at random from many books, checked against the page and the log.
 - `gateway.py`: the stand-in for the internet that the others use.
 
 All but the first explain themselves with `--help`. Give them a copy of a card: they replace its book list, Wi-Fi,

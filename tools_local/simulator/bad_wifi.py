@@ -20,6 +20,8 @@ from reader import Reader
 
 WORD = {"book": "Replay", "chapter": "I", "query": "Croesus", "sentence": "They were as rich as Croesus."}
 ANSWER = {"match": "generativelanguage", "body": model_says("Croesus was a king of Lydia. " * 20)}
+NAMED = {"match": "generativelanguage", "body": model_says("Croesus")}
+ARTICLE = {"match": "/page/summary/", "body": {"type": "standard", "title": "Croesus", "extract": "Croesus was a king."}}
 CASES = {
     "good": [ANSWER],
     "slow answer, 8 s": [ANSWER | {"delay_ms": 8000}],
@@ -34,6 +36,16 @@ CASES = {
     "no Wi-Fi": {"CROSSPOINT_SIM_WIFI_CONNECT": "timeout"},
     "little memory": {"CROSSPOINT_SIM_FREE_HEAP": "40000", "CROSSPOINT_SIM_MAX_ALLOC_HEAP": "15000"},
     "closed while waiting": [ANSWER | {"delay_ms": 120000}],
+    "Wikipedia": [NAMED, ARTICLE],
+    "Wikipedia, no key": [ARTICLE],
+    "Wikipedia, AI refuses the key": [NAMED | {"status": 403, "body": "{}"}, ARTICLE],
+    "Wikipedia, AI model gone": [NAMED | {"status": 404, "body": "{}"}, ARTICLE],
+    "Wikipedia, AI busy": [NAMED | {"status": 429, "body": "{}"}, ARTICLE],
+    "Wikipedia, AI answer garbled": [NAMED | {"body": "<html>"}, ARTICLE],
+    "Wikipedia, AI never answers": [NAMED | {"delay_ms": 120000}, ARTICLE],
+    "Wikipedia, AI unreachable": [NAMED | {"handshake_ms": 120000}, ARTICLE],
+    "Wikipedia busy": [NAMED, ARTICLE | {"status": 429, "body": ""}],
+    "Wikipedia has no page": [NAMED, ARTICLE | {"status": 404, "body": ""}],
 }
 
 
@@ -44,6 +56,8 @@ def run(name, source, shots):
     card = folder / "card"
     shutil.copytree(source, card)
     prepare(card, [WORD], None)
+    if "no key" in name:
+        (card / ".crosspoint/ai.json").unlink()
     gateway = Gateway(rules)
     threading.Thread(target=gateway.serve_forever, daemon=True).start()
     try:
@@ -62,7 +76,7 @@ def run(name, source, shots):
                 reader.wait("Could not join saved Wi-Fi")
                 outcome = "not connected"
             else:
-                outcome = session.online("explain", 40)["outcome"]
+                outcome = session.online("wikipedia" if "Wikipedia" in name else "explain", 40)["outcome"]
             seconds = time.time() - start
             time.sleep(0.3)
             if shots:
@@ -83,7 +97,7 @@ def main():
     names = [name for name in CASES if (options.only or "") in name]
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         for name, result in zip(names, pool.map(lambda name: run(name, options.card, options.shots), names)):
-            print(f"{name:25} {result[0]:15} {result[1]:5.1f} s  {result[2]} requests", flush=True)
+            print(f"{name:30} {result[0]:15} {result[1]:5.1f} s  {result[2]} requests", flush=True)
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ PROGRAM = REPO / ".pio/build/simulator_x4_pro/program"
 
 
 class Reader:
-    def __init__(self, card, gateway=None, log=None, **environment):
+    def __init__(self, card, gateway=None, log=None, program=PROGRAM, **environment):
         self.folder = pathlib.Path(tempfile.mkdtemp(prefix="reader-"))
         self.log = pathlib.Path(log) if log else self.folder / "sim.log"
         control = self.folder / "control"
@@ -31,7 +31,7 @@ class Reader:
         if gateway:
             env["CROSSPOINT_SIM_GATEWAY"] = gateway.address
         self.output = open(self.log, "wb")
-        self.process = subprocess.Popen([PROGRAM], cwd=self.folder, env=env, stdout=self.output, stderr=self.output)
+        self.process = subprocess.Popen([program], cwd=self.folder, env=env, stdout=self.output, stderr=self.output)
         self.control = os.open(control, os.O_RDWR)
 
     def __enter__(self):
