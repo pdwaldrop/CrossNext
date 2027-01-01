@@ -136,11 +136,10 @@ class Session:
         time.sleep(settle)
         if first != last:
             _, to_x, to_y, to_width, to_height = self.words[last]
-            # A quick pull from the first line opens the quick settings instead.
             grip = min(x + width, 455) + 12, y + height + 21
-            move = to_x + to_width / 2 - x - width / 2, to_y + to_height / 2 - y - height / 2
-            self.reader.drag(grip, (grip[0] + move[0] / 2, grip[1] + move[1] / 2), (grip[0] + move[0], grip[1] + move[1]),
-                             step_ms=900 if y < 60 else 120)
+            move = min(to_x + to_width, 475) - x - width, to_y + to_height / 2 - y - height / 2
+            self.reader.drag(grip, (grip[0] + move[0] / 2, grip[1] + move[1] / 2),
+                             (min(grip[0] + move[0], 478), grip[1] + move[1]))
             time.sleep(0.3)
         x, y = look_up_button(self.reader.shot())
         self.reader.tap(x, y)
