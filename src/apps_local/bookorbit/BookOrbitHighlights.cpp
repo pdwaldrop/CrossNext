@@ -207,6 +207,8 @@ class Exchange {
         path(clippings.bookOrbitStatePath()) {}
 
   UploadResult run() {
+    // An unreadable file looks like a book without quotes, and BookOrbit would delete its own.
+    if (!clippings.isLoaded()) return UploadResult::Failed;
     state.load(path, target.account);
     // Quotes sent before receiving was turned on may be gone here, so BookOrbit offers them again instead of deleting.
     fresh = !state.received || !clippings.isStored();

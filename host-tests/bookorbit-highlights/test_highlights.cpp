@@ -519,6 +519,19 @@ void missingFilesRestoreQuotes() {
   CHECK(both(server) == UploadResult::Done && store.clippingCount() == 2 && server.live() == 2);
 }
 
+void unreadableQuotesDeleteNothing() {
+  reset();
+  TwoWayServer server;
+  quoteText("nearly");
+  server.add("Again.", "/body/DocFragment[2]/body/p/text().12");
+  CHECK(both(server) == UploadResult::Done && server.live() == 2);
+  const auto state = store.bookOrbitStatePath();
+  store.unload();
+  fake::files.at(state.substr(0, state.rfind(".bookorbit")))->bytes.resize(60);
+  CHECK(!store.loadForBook(BOOK, "Title", "Author", "epub"));
+  CHECK(both(server) == UploadResult::Failed && server.live() == 2);
+}
+
 void turningReceiveOnDeletesNothing() {
   reset();
   TwoWayServer server;
@@ -605,8 +618,9 @@ int main(int argc, char**) {
   deletionsTravelBothWays();
   editsReplaceTheQuote();
   missingFilesRestoreQuotes();
+  unreadableQuotesDeleteNothing();
   turningReceiveOnDeletesNothing();
   receivingAloneSendsNothing();
   pagesAndLostAcksDoNotDuplicate();
-  std::puts("bookorbit-highlights: 21 checks passed");
+  std::puts("bookorbit-highlights: 22 checks passed");
 }
