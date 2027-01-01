@@ -16,7 +16,7 @@ struct UploadTarget {
   std::string firmware;
 };
 
-using UploadPost = std::function<int(const std::string& body, std::string& response)>;
+using UploadPost = std::function<int(const char* path, const std::string& body, std::string& response)>;
 using Fetch = std::function<int(const char* method, const std::string& path, const std::string& body,
                                 const char* filter, JsonDocument& result)>;
 

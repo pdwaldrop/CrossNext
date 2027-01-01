@@ -268,8 +268,9 @@ void KOReaderSyncActivity::onWifiSelectionComplete(const bool success) {
     WifiPowerSaveGuard psGuard;
     const auto started = millis();
     bookorbit::Connection connection(bookorbit::Store::get());
-    bookorbit::syncReadingStats(bookorbit::Store::get(), connection,
-                                [started] { return millis() - started >= BOOKORBIT_UPLOAD_BUDGET_MS; });
+    bookorbit::syncReadingStats(
+        bookorbit::Store::get(), connection, [started] { return millis() - started >= BOOKORBIT_UPLOAD_BUDGET_MS; },
+        true);
   }
 
   // KOSync requests from CrossPoint do not include a client timestamp.

@@ -56,7 +56,7 @@ int Connection::send(const char* method, const std::string& path, const std::str
 
 int Connection::post(const char* path, const std::string& body, std::string& response,
                      const std::function<bool()>& cancelled) {
-  constexpr size_t MAX_RESPONSE = 256;
+  constexpr size_t MAX_RESPONSE = 8192;
   return send(
       "POST", path, body,
       [&response](const uint8_t* data, size_t size) {
