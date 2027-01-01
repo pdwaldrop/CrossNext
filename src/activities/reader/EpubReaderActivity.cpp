@@ -2017,8 +2017,8 @@ void EpubReaderActivity::syncBookOrbit(const bookorbit::SyncCallbacks& callbacks
   uint32_t positionRevision;
   {
     RenderLock lock;
-    if (!epub || !section || (!waking && section->isBuilding()) || currentSpineIndex < 0 ||
-        currentSpineIndex >= epub->getSpineItemsCount() || !flushFormatProgress())
+    if (!epub || !section || currentSpineIndex < 0 || currentSpineIndex >= epub->getSpineItemsCount() ||
+        !flushFormatProgress())
       return;
     unfinishedLayout = section->isBuilding();
     readingPosition = getCurrentPosition();

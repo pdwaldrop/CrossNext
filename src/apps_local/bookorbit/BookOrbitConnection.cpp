@@ -31,6 +31,7 @@ Connection::~Connection() = default;
 int Connection::send(const char* method, const std::string& path, const std::string& body,
                      const std::function<bool(const uint8_t*, size_t)>& receive,
                      const std::function<bool()>& cancelled) {
+  if (unreachable) return -1;
   if (!http) {
     const auto heap = HalMemory::getDefaultHeap();
     if (heap.freeBytes >= 45000 && heap.largestBlockBytes >= 20000)
@@ -49,6 +50,7 @@ int Connection::send(const char* method, const std::string& path, const std::str
   const int status = http->sendRequest(method, body.empty() ? nullptr : reinterpret_cast<const uint8_t*>(body.data()),
                                        body.size(), receive, cancelled);
   LOG_INF("ORBIT", "%s answered with HTTP %d", method, status);
+  unreachable = status <= 0 && !(cancelled && cancelled());
   return http->responseComplete() && !http->aborted() ? status : -1;
 }
 
