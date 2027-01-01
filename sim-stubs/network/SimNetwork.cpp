@@ -28,8 +28,8 @@ int SimTcpClient::connect(const char* host, const uint16_t port) {
       pollfd ready{fd, POLLOUT, 0};
       int error = 0;
       socklen_t size = sizeof(error);
-      open = poll(&ready, 1, int(connectTimeoutMs_)) == 1 &&
-             getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &size) == 0 && !error;
+      open = poll(&ready, 1, int(connectTimeoutMs_)) == 1 && getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &size) == 0 &&
+             !error;
     }
   }
   freeaddrinfo(found);
@@ -145,7 +145,9 @@ int SecureClient::connectWithMethod(const char* host, const uint16_t port, void*
 }
 
 size_t SecureClient::write(const uint8_t byte) { return write(&byte, 1); }
-size_t SecureClient::write(const uint8_t* data, const size_t size) { return _connected ? _transport.write(data, size) : 0; }
+size_t SecureClient::write(const uint8_t* data, const size_t size) {
+  return _connected ? _transport.write(data, size) : 0;
+}
 int SecureClient::available() { return _connected ? _transport.available() : 0; }
 int SecureClient::read() { return _connected ? _transport.read() : -1; }
 int SecureClient::read(uint8_t* data, const size_t size) { return _connected ? _transport.read(data, size) : -1; }
