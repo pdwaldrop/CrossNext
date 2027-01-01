@@ -1053,6 +1053,17 @@ def main(env):
         "X4 Pro bezel insets (docs/bezel-insets.md)",
         marker="{10, 1, 0, 1}",
     )
+    # The reader's panel holds the render lock for about 590 ms a refresh; input that waits for it shows only with that.
+    patch(
+        src / "HalDisplay.cpp",
+        "  renderBwPixels(fb);\n#ifdef __EMSCRIPTEN__\n",
+        "  renderBwPixels(fb);\n"
+        '  static const char *panelMs = std::getenv("CROSSPOINT_SIM_PANEL_MS");\n'
+        "  if (panelMs) std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(panelMs)));\n"
+        "#ifdef __EMSCRIPTEN__\n",
+        "HalDisplay: CROSSPOINT_SIM_PANEL_MS makes a refresh take its time",
+        marker="CROSSPOINT_SIM_PANEL_MS",
+    )
     # Input and screenshots on demand: CROSSPOINT_SIM_CONTROL names a FIFO whose lines are the
     # input script's actions without a time, plus SHOT:<path> and TOUCH:, MOVE: and LIFT:<x>,<y>
     # for drags. A schedule fixed at launch cannot
